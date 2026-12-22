@@ -56,9 +56,9 @@ func _run(parts: PackedStringArray) -> void:
 	_peak = -200.0
 	match parts[1]:
 		"shot":
-			var texture := engine.get_texture()
-			if texture:
-				texture.get_image().save_png(parts[2])
+			var image := engine.get_image()
+			if image:
+				image.save_png(parts[2])
 			else:
 				printerr("The engine has not produced a frame")
 		"window":

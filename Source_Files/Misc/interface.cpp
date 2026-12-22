@@ -133,6 +133,9 @@ extern TP2PerfGlobals perf_globals;
 #include "player.h"
 #include "network.h"
 #include "screen_drawing.h"
+#ifdef A1_GODOT
+#include "a1_display.h"
+#endif
 #include "SoundManager.h"
 #include "fades.h"
 #include "game_window.h"
@@ -3349,6 +3352,9 @@ static void try_and_display_chapter_screen(
 	{
 		short existing_state= game_state.state;
 		game_state.state= _display_chapter_heading;
+#ifdef A1_GODOT
+		a1host::set_showing_picture(true);
+#endif
 
 		Music::instance()->StopInGameMusic();
 		SoundManager::instance()->StopAllSounds();
@@ -3405,6 +3411,9 @@ static void try_and_display_chapter_screen(
 			
 			if (soundPlayer) soundPlayer->AskStop();
 		}
+#ifdef A1_GODOT
+		a1host::set_showing_picture(false);
+#endif
 		game_state.state= existing_state;
 	}
 }

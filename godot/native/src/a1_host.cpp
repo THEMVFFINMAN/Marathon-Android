@@ -260,6 +260,15 @@ void set_state(State state, bool can_sleep) {
 	g_suspend_changed.wait(lock, [] { return !g_suspended; });
 }
 
+static std::atomic<bool> g_showing_picture{ false };
+
+void set_showing_picture(bool showing) {
+	g_showing_picture = showing;
+	if (showing) set_state(State::menu, false);
+}
+
+bool showing_picture() { return g_showing_picture; }
+
 void suspend() {
 	if (!g_running) return;
 	release_all_input();

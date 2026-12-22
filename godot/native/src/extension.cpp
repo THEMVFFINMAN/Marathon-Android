@@ -37,6 +37,7 @@ protected:
 		ClassDB::bind_method(D_METHOD("stop"), &AlephOneEngine::stop);
 		ClassDB::bind_method(D_METHOD("poll_frame"), &AlephOneEngine::poll_frame);
 		ClassDB::bind_method(D_METHOD("get_texture"), &AlephOneEngine::get_texture);
+		ClassDB::bind_method(D_METHOD("get_image"), &AlephOneEngine::get_image);
 		ClassDB::bind_method(D_METHOD("get_frame_size"), &AlephOneEngine::get_frame_size);
 		ClassDB::bind_method(D_METHOD("send_key", "scancode", "pressed"), &AlephOneEngine::send_key);
 		ClassDB::bind_method(D_METHOD("send_text", "text"), &AlephOneEngine::send_text);
@@ -46,6 +47,7 @@ protected:
 		ClassDB::bind_method(D_METHOD("set_stick", "pull"), &AlephOneEngine::set_stick);
 		ClassDB::bind_method(D_METHOD("get_player_velocity"), &AlephOneEngine::get_player_velocity);
 		ClassDB::bind_method(D_METHOD("get_state"), &AlephOneEngine::get_state);
+		ClassDB::bind_method(D_METHOD("is_showing_picture"), &AlephOneEngine::is_showing_picture);
 		ClassDB::bind_method(D_METHOD("is_editing_text"), &AlephOneEngine::is_editing_text);
 		ClassDB::bind_method(D_METHOD("take_alert"), &AlephOneEngine::take_alert);
 		ClassDB::bind_method(D_METHOD("suspend"), &AlephOneEngine::suspend);
@@ -87,6 +89,14 @@ public:
 	}
 	Ref<ImageTexture> get_texture() const { return texture; }
 	Vector2i get_frame_size() const { return size; }
+	// The newest frame's pixels; unlike the texture, these work without a GPU.
+	Ref<Image> get_image() const {
+		if (size.x <= 0 || size.y <= 0) return Ref<Image>();
+		PackedByteArray bytes;
+		bytes.resize(frame.size());
+		std::memcpy(bytes.ptrw(), frame.data(), frame.size());
+		return Image::create_from_data(size.x, size.y, false, Image::FORMAT_RGBA8, bytes);
+	}
 	void send_key(int sc, bool pressed) { a1host::key(sc, pressed); }
 	void send_text(const String &t) { a1host::text(utf8(t)); }
 	void send_mouse_motion(Vector2i p, Vector2i r) { a1host::mouse_motion(p.x, p.y, r.x, r.y); }
@@ -101,6 +111,7 @@ public:
 		const a1host::Stick v = a1host::velocity();
 		return Vector2(v.side, -v.forward);
 	}
+	bool is_showing_picture() const { return a1host::showing_picture(); }
 	int get_state() const { return static_cast<int>(a1host::state()); }
 	bool is_editing_text() const { return a1host::text_input(); }
 	String take_alert() { return String::utf8(a1host::take_alert().c_str()); }

@@ -93,6 +93,9 @@ bool wait_for_click_or_keypress(uint32 ticks)
 			case SDL_KEYDOWN:
 			case SDL_CONTROLLERBUTTONDOWN:
 				return true;
+			case SDL_QUIT:
+				SDL_PushEvent(&event); // for the main loop
+				return true;
 		}
 	}
 	return false;

@@ -35,6 +35,8 @@
 
 #include "cseries.h"
 #include "sdl_dialogs.h"
+#include <algorithm>
+#include <cmath>
 #include "sdl_fonts.h"
 #include "sdl_widgets.h"
 
@@ -1748,6 +1750,51 @@ void dialog::add(widget *w)
  *  Layout dialog
  */
 
+/*
+ *  In software the screen can be much larger than the 640x480 that dialogs are
+ *  made for. OpenGL scales them up, so do the same here. Small dialogs grow up
+ *  to twice as much again, so that their buttons can be pressed with a finger.
+ */
+
+static float software_dialog_scale(const SDL_Rect &rect)
+{
+	const float w = MainScreenLogicalWidth(), h = MainScreenLogicalHeight();
+	const float fit = std::min(w / 640, h / 480);
+	if (fit <= 1.0f || rect.w <= 0 || rect.h <= 0)
+		return 1.0f;
+	const float room = 0.8f * std::min(w / rect.w, h / rect.h);
+	return std::max(fit, std::min(fit * 2, room));
+}
+
+// Where a dialog, which is always centered, appears on the software screen
+static SDL_Rect software_dialog_rect(const SDL_Rect &rect)
+{
+	const float scale = software_dialog_scale(rect);
+	if (scale <= 1.0f)
+		return rect;
+	SDL_Rect r;
+	r.w = static_cast<int>(rect.w * scale);
+	r.h = static_cast<int>(rect.h * scale);
+	r.x = (MainScreenLogicalWidth() - r.w) / 2;
+	r.y = (MainScreenLogicalHeight() - r.h) / 2;
+	return r;
+}
+
+static void window_to_dialog(const SDL_Rect &rect, int &x, int &y)
+{
+#ifdef HAVE_OPENGL
+	if (OGL_IsActive())
+	{
+		OGL_Blitter::WindowToScreen(x, y);
+		return;
+	}
+#endif
+	const SDL_Rect shown = software_dialog_rect(rect);
+	const float scale = software_dialog_scale(rect);
+	x = rect.x + static_cast<int>(std::floor((x - shown.x) / scale));
+	y = rect.y + static_cast<int>(std::floor((y - shown.y) / scale));
+}
+
 void dialog::layout()
 {
 	assert(placer);
@@ -1804,9 +1851,19 @@ void dialog::update(SDL_Rect r) const
 #endif
 	{
 		SDL_Surface *video = MainScreenSurface();
-		SDL_Rect dst_rect = rect;
+		SDL_Rect dst_rect = software_dialog_rect(rect);
 		SDL_Rect src_rect = { 0, 0, rect.w, rect.h };
-		SDL_BlitSurface(dialog_surface, &src_rect, video, &dst_rect);
+		if (dst_rect.w == rect.w && dst_rect.h == rect.h)
+		{
+			SDL_BlitSurface(dialog_surface, &src_rect, video, &dst_rect);
+		}
+		else if (SDL_Surface *copy = SDL_ConvertSurface(dialog_surface, video->format, 0))
+		{
+			// Smooth scaling needs 32-bit surfaces
+			if (SDL_SoftStretchLinear(copy, &src_rect, video, &dst_rect) != 0)
+				SDL_BlitScaled(copy, &src_rect, video, &dst_rect);
+			SDL_FreeSurface(copy);
+		}
 		MainScreenUpdateRects(1, &dst_rect);
 
 	}
@@ -2113,10 +2170,7 @@ void dialog::event(SDL_Event &e)
 	  if (e.type == SDL_MOUSEMOTION)
 	  {
 		  int x = e.motion.x, y = e.motion.y;
-#ifdef HAVE_OPENGL
-		  if (OGL_IsActive())
-			  OGL_Blitter::WindowToScreen(x, y);
-#endif
+		  window_to_dialog(rect, x, y);
 		  widget *target = 0;
 		  if (mouse_widget)
 			  target = mouse_widget;
@@ -2139,10 +2193,7 @@ void dialog::event(SDL_Event &e)
 	  else if (e.type == SDL_MOUSEBUTTONDOWN)
 	  {
 		  int x = e.button.x, y = e.button.y;
-#ifdef HAVE_OPENGL
-		  if (OGL_IsActive())
-			  OGL_Blitter::WindowToScreen(x, y);
-#endif
+		  window_to_dialog(rect, x, y);
 		  int num = find_widget(x, y);
 		  if (num >= 0)
 		  {
@@ -2161,10 +2212,7 @@ void dialog::event(SDL_Event &e)
 			  if (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT)
 			  {
 				  int x = e.button.x, y = e.button.y;
-#ifdef HAVE_OPENGL
-				  if (OGL_IsActive())
-					  OGL_Blitter::WindowToScreen(x, y);
-#endif
+				  window_to_dialog(rect, x, y);
 				  mouse_widget->mouse_up(x - rect.x - mouse_widget->rect.x, y - rect.y - mouse_widget->rect.y);
 			  }
 			  
@@ -2302,6 +2350,10 @@ void dialog::start(bool play_sound)
 	}
 #endif
 
+	// A scaled parent can be larger than this dialog and show around it
+	if (parent_dialog && !MainScreenIsOpenGL() && software_dialog_scale(rect) > 1.0f)
+		clear_screen(false);
+
 	// Draw dialog
 	draw();
 
@@ -2398,8 +2450,9 @@ int dialog::finish(bool play_sound)
 
 		// Erase dialog from screen
 		SDL_Surface *video = MainScreenSurface();
-		SDL_FillRect(video, &rect, SDL_MapRGB(video->format, 0, 0, 0));
-		MainScreenUpdateRects(1, &rect);
+		SDL_Rect shown = software_dialog_rect(rect);
+		SDL_FillRect(video, &shown, SDL_MapRGB(video->format, 0, 0, 0));
+		MainScreenUpdateRects(1, &shown);
 	}
 
 	// Free frame images

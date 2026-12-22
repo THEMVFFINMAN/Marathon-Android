@@ -976,6 +976,10 @@ void scroll_full_screen_pict_resource_from_scenario(int pict_resource_number, bo
 					case SDL_CONTROLLERBUTTONDOWN:
 						aborted = true;
 						break;
+					case SDL_QUIT:
+						SDL_PushEvent(&event); // for the main loop
+						aborted = true;
+						break;
 				}
 			}
 

@@ -43,6 +43,7 @@ const TERMINAL_BUTTONS := [
 ]
 
 var _state := AlephOneEngine.STATE_MENU
+var _picture := false # a chapter picture is showing; a tap goes on
 var _buttons := []
 var _held := {} # finger -> index in _buttons
 var _stick_finger := -1
@@ -62,10 +63,12 @@ func _process(_delta: float) -> void:
 	if editor:
 		return
 	var state := engine.get_state() if engine.is_running() else AlephOneEngine.STATE_MENU
-	if state == _state:
+	var picture := engine.is_running() and engine.is_showing_picture()
+	if state == _state and picture == _picture:
 		return
 	_release_all()
 	_state = state
+	_picture = picture
 	_buttons = {
 		AlephOneEngine.STATE_PLAYING: PLAY_BUTTONS,
 		AlephOneEngine.STATE_TERMINAL: TERMINAL_BUTTONS,
@@ -87,7 +90,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if _state == AlephOneEngine.STATE_MENU:
 		# Touches arrive here as mouse clicks too, which is what the game uses.
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and _edit_button().has_point(event.position):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not _picture and _edit_button().has_point(event.position):
 			get_viewport().set_input_as_handled()
 			if not event.pressed:
 				open_editor()
@@ -274,7 +277,7 @@ func _draw() -> void:
 		var width := font.get_string_size(button[0], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		draw_string(font, at + Vector2(-width * 0.5, font_size * 0.35), button[0],
 				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.7, 1, 0.75, 0.9))
-	if _state == AlephOneEngine.STATE_MENU and not editor:
+	if _state == AlephOneEngine.STATE_MENU and not editor and not _picture:
 		var edit := _edit_button()
 		draw_rect(edit, Color(0, 0, 0, 0.6))
 		draw_rect(edit, Color(0.4, 1, 0.5, 0.6), false, 2.0)
