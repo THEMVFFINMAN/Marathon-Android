@@ -9,8 +9,9 @@ are guarded by `A1_GODOT`, so upstream changes can still be merged.
 - `native/`: the extension, its CMake build and its vcpkg dependencies
 - `project/`: the Godot project
 
-Game data is **not** included. Point the app at a folder holding the original
-files (`Map.scen`, `Shapes.shps`, `Sounds.sndz`, and so on).
+Game data is not in this repository. `tools/pack_data.py` puts it into the app
+from a folder holding the original files (`Map.scen`, `Shapes.shps`,
+`Sounds.sndz`, and so on). An app built without it asks for it on first start.
 
 ## Status
 
@@ -33,8 +34,8 @@ Needs MinGW-w64, CMake, Ninja, vcpkg, godot-cpp (4.8 API) at
    `VCPKG_CHAINLOAD_TOOLCHAIN_FILE` to the NDK's `android.toolchain.cmake`,
    `ANDROID_ABI=arm64-v8a` and `ANDROID_PLATFORM=android-28`.
 3. Build the `aleph_one` target. The library lands in `project/bin/`.
-4. For Android, run `tools/pack_engine_data.py`, then export the `Android`
-   preset from Godot. The player picks a zip of the game data on first start.
+4. For Android, run `tools/pack_data.py <game data folder>`, then export the
+   `Android` preset from Godot.
 
 Automated check: `godot --path godot/project -- --scenario=<dir> --steps="..."`,
 see `project/test_driver.gd`.

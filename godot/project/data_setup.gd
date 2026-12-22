@@ -1,15 +1,18 @@
 class_name DataSetup
 extends Control
 ## Makes the engine's own files and the player's game data available as real
-## files, which is what the engine reads. Game data is never bundled: the
-## player supplies it as a zip, or as a folder on desktop.
+## files, which is what the engine reads. Builds packed with game_data.zip start
+## straight away; without it the player chooses a zip, or a folder on desktop.
 
 signal scenario_ready(path: String)
+signal progress(text: String)
 
 const CONFIG := "user://host.cfg"
 const ENGINE_ZIP := "res://engine_data.zip"
 const ENGINE_DIR := "user://engine_data"
 const GAME_DIR := "user://game_data"
+const BUNDLED_ZIP := "res://game_data.zip"
+const BUNDLED_DIR := "user://bundled_game_data"
 const DATA_TYPES := ["scen", "scea", "shps", "shpa"]
 
 var _label: Label
@@ -22,10 +25,17 @@ func _ready() -> void:
 
 
 func begin(requested: String) -> void:
-	_unpack_engine_data()
+	if not OS.has_feature("editor"):
+		progress.emit("Preparing Marathon...")
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if not await _unpack("engine", ENGINE_ZIP, ENGINE_DIR):
+			push_error("The engine's data files are missing from this build")
+		await _unpack("game", BUNDLED_ZIP, BUNDLED_DIR)
+		progress.emit("")
 	var config := ConfigFile.new()
 	config.load(CONFIG)
-	for path in [requested, config.get_value("data", "scenario", "")]:
+	for path in [requested, config.get_value("data", "scenario", ""), ProjectSettings.globalize_path(BUNDLED_DIR)]:
 		if is_scenario(path):
 			scenario_ready.emit(path)
 			return
@@ -47,21 +57,40 @@ static func is_scenario(path: String) -> bool:
 	return false
 
 
-func _unpack_engine_data() -> void:
-	if OS.has_feature("editor"):
-		return
-	var stamp := FileAccess.get_md5(ENGINE_ZIP)
+## Unpacks a bundled zip, unless this exact zip was unpacked on an earlier run.
+func _unpack(section: String, source: String, target: String) -> bool:
+	if not FileAccess.file_exists(source):
+		return false
+	var stamp := FileAccess.get_file_as_string(source + ".md5")
 	var config := ConfigFile.new()
 	config.load(CONFIG)
-	if config.get_value("engine", "stamp", "") == stamp and DirAccess.dir_exists_absolute(ENGINE_DIR):
-		return
+	if config.get_value(section, "stamp", "") == stamp and DirAccess.dir_exists_absolute(target):
+		return true
+	# The APK compresses the zip, which makes seeking in it very slow, so unpack
+	# from a plain copy.
+	var copy := "user://unpacking.zip"
 	var zip := ZIPReader.new()
-	if zip.open(ENGINE_ZIP) != OK:
-		push_error("The engine's data files are missing from this build")
-		return
-	if _extract(zip, "", ENGINE_DIR):
-		config.set_value("engine", "stamp", stamp)
+	var done := _copy(source, copy) and zip.open(copy) == OK and await _extract(zip, "", target)
+	zip.close()
+	DirAccess.remove_absolute(copy)
+	if done:
+		config.set_value(section, "stamp", stamp)
 		config.save(CONFIG)
+	return done
+
+
+func _copy(source: String, target: String) -> bool:
+	var from := FileAccess.open(source, FileAccess.READ)
+	var to := FileAccess.open(target, FileAccess.WRITE)
+	if from == null or to == null:
+		return false
+	var left := from.get_length()
+	while left > 0:
+		var block := from.get_buffer(mini(left, 1 << 20))
+		if block.is_empty() or not to.store_buffer(block):
+			return false
+		left -= block.size()
+	return true
 
 
 func _show_prompt() -> void:
@@ -128,7 +157,7 @@ func _import_zip(path: String) -> void:
 	if root == "?":
 		_label.text = "No map or shapes files were found in that zip."
 		return
-	if _extract(zip, root, GAME_DIR):
+	if await _extract(zip, root, GAME_DIR):
 		_finish(ProjectSettings.globalize_path(GAME_DIR))
 	else:
 		_label.text = "The files could not be saved. Is there enough free space?"
@@ -157,7 +186,11 @@ func _find_root(zip: ZIPReader) -> String:
 
 func _extract(zip: ZIPReader, root: String, target: String) -> bool:
 	var prefix := "" if root.is_empty() else root + "/"
+	var shown := Time.get_ticks_msec()
 	for file in zip.get_files():
+		if Time.get_ticks_msec() - shown > 100: # keep the app responsive
+			await get_tree().process_frame
+			shown = Time.get_ticks_msec()
 		if file.ends_with("/") or not file.begins_with(prefix):
 			continue
 		var name := file.trim_prefix(prefix)

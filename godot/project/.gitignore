@@ -6,3 +6,6 @@ android/
 *.idsig
 export_credentials.cfg
 engine_data.zip
+engine_data.zip.md5
+game_data.zip
+game_data.zip.md5

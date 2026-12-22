@@ -51,6 +51,7 @@ func _ready() -> void:
 
 	_setup = DataSetup.new()
 	_setup.scenario_ready.connect(_start)
+	_setup.progress.connect(func(text: String) -> void: _message.text = text)
 	add_child(_setup)
 	_setup.begin(_options.get("scenario", ""))
 
