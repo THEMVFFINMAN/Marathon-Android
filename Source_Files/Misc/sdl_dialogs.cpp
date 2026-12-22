@@ -2359,6 +2359,9 @@ bool dialog::process_events()
 
 int dialog::finish(bool play_sound)
 {
+#ifdef A1_GODOT
+	a1host::set_text_input(false);
+#endif
 	if (initial_text_input)
 	{
 		SDL_StartTextInput();

@@ -24,6 +24,9 @@ class AlephOneEngine : public Node {
 	Ref<ImageTexture> texture;
 	Vector2i size;
 
+public:
+	enum { STATE_MENU, STATE_PLAYING, STATE_TERMINAL }; // a1host::State
+
 protected:
 	static void _bind_methods() {
 		ClassDB::bind_method(D_METHOD("start", "engine_data", "scenario", "user_dir", "extra_args"), &AlephOneEngine::start, DEFVAL(PackedStringArray()));
@@ -38,6 +41,14 @@ protected:
 		ClassDB::bind_method(D_METHOD("send_mouse_motion", "position", "relative"), &AlephOneEngine::send_mouse_motion);
 		ClassDB::bind_method(D_METHOD("send_mouse_button", "button", "pressed", "position"), &AlephOneEngine::send_mouse_button);
 		ClassDB::bind_method(D_METHOD("send_mouse_wheel", "delta"), &AlephOneEngine::send_mouse_wheel);
+		ClassDB::bind_method(D_METHOD("get_state"), &AlephOneEngine::get_state);
+		ClassDB::bind_method(D_METHOD("is_editing_text"), &AlephOneEngine::is_editing_text);
+		ClassDB::bind_method(D_METHOD("take_alert"), &AlephOneEngine::take_alert);
+		ClassDB::bind_method(D_METHOD("suspend"), &AlephOneEngine::suspend);
+		ClassDB::bind_method(D_METHOD("resume"), &AlephOneEngine::resume);
+		BIND_CONSTANT(STATE_MENU);
+		BIND_CONSTANT(STATE_PLAYING);
+		BIND_CONSTANT(STATE_TERMINAL);
 		ClassDB::bind_method(D_METHOD("take_url"), &AlephOneEngine::take_url);
 		ClassDB::bind_method(D_METHOD("release_all_input"), &AlephOneEngine::release_all_input);
 	}
@@ -76,6 +87,11 @@ public:
 	void send_mouse_motion(Vector2i p, Vector2i r) { a1host::mouse_motion(p.x, p.y, r.x, r.y); }
 	void send_mouse_button(int b, bool pressed, Vector2i p) { a1host::mouse_button(b, pressed, p.x, p.y); }
 	void send_mouse_wheel(int d) { a1host::mouse_wheel(d); }
+	int get_state() const { return static_cast<int>(a1host::state()); }
+	bool is_editing_text() const { return a1host::text_input(); }
+	String take_alert() { return String::utf8(a1host::take_alert().c_str()); }
+	void suspend() { a1host::suspend(); }
+	void resume() { a1host::resume(); }
 	String take_url() { return String::utf8(a1host::take_url().c_str()); }
 	void release_all_input() { a1host::release_all_input(); }
 };

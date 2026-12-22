@@ -5,3 +5,4 @@ android/
 *.aab
 *.idsig
 export_credentials.cfg
+engine_data.zip

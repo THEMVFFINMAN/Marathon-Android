@@ -166,7 +166,12 @@ void alert_user(const char *message, short severity)
 				box_type = SDL_MESSAGEBOX_WARNING;
 				break;
 		}
+#ifdef A1_GODOT
+	(void)box_type;
+	a1host::alert(title + ": " + message);
+#else
 	SDL_ShowSimpleMessageBox(box_type, title.c_str(), message, NULL);
+#endif
   } else {
 
 	std::string title;

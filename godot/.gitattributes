@@ -1,0 +1,2 @@
+# Patches and build recipes must keep LF endings on Windows checkouts.
+* text=auto eol=lf

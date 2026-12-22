@@ -4,6 +4,8 @@ extends Node
 ## Each step is: <seconds> <command> [arguments]
 ##   shot <png>     save the engine's frame     window <png>  save the whole window
 ##   tap|down|up <SDL scancode>                 click <x> <y> in engine pixels
+##   touch|drag|release <finger> <x> <y> in window pixels
+##   suspend|resume                             as when the app is backgrounded
 ##   move <dx> <dy> relative mouse motion       quit
 
 var engine: AlephOneEngine
@@ -12,6 +14,7 @@ var _time := 0.0
 var _frames := 0
 var _serial_frames := 0
 var _peak := -200.0
+var _last_drag := {}
 
 
 func count_frame() -> void:
@@ -34,8 +37,8 @@ func _process(delta: float) -> void:
 
 
 func _run(parts: PackedStringArray) -> void:
-	print("[%.1fs] %s | engine frames %d, host frames %d, size %s, audio peak %.1f dB" % [
-		_time, " ".join(parts.slice(1)), _serial_frames, _frames, engine.get_frame_size(), _peak])
+	print("[%.1fs] %s | state %d, engine frames %d, host frames %d, size %s, audio peak %.1f dB" % [
+		_time, " ".join(parts.slice(1)), engine.get_state(), _serial_frames, _frames, engine.get_frame_size(), _peak])
 	_peak = -200.0
 	match parts[1]:
 		"shot":
@@ -63,5 +66,23 @@ func _run(parts: PackedStringArray) -> void:
 			engine.send_mouse_button(1, false, at)
 		"move":
 			engine.send_mouse_motion(Vector2i.ZERO, Vector2i(int(parts[2]), int(parts[3])))
+		"touch", "release":
+			var touch := InputEventScreenTouch.new()
+			touch.index = int(parts[2])
+			touch.position = Vector2(float(parts[3]), float(parts[4]))
+			touch.pressed = parts[1] == "touch"
+			_last_drag[touch.index] = touch.position
+			Input.parse_input_event(touch)
+		"drag":
+			var drag := InputEventScreenDrag.new()
+			drag.index = int(parts[2])
+			drag.position = Vector2(float(parts[3]), float(parts[4]))
+			drag.relative = drag.position - _last_drag.get(drag.index, drag.position)
+			_last_drag[drag.index] = drag.position
+			Input.parse_input_event(drag)
+		"suspend":
+			engine.suspend()
+		"resume":
+			engine.resume()
 		"quit":
 			get_tree().quit()

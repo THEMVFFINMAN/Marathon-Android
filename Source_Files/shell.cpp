@@ -782,6 +782,17 @@ void main_event_loop(void)
 		}
 
 
+#ifdef A1_GODOT
+		{
+			const bool in_game = game_state == _game_in_progress && !ingame_dialog_active();
+			const bool paused = !in_game || !get_keyboard_controller_status();
+			// While paused a click resumes, so that counts as a menu.
+			a1host::set_state(paused ? a1host::State::menu :
+				player_in_terminal_mode(current_player_index) ? a1host::State::terminal :
+				a1host::State::playing, paused);
+		}
+#endif
+
 		execute_timer_tasks(machine_tick_count());
 		idle_game_state(machine_tick_count());
 		if (ingame_dialog_active() && game_state == _game_in_progress)

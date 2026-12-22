@@ -1,0 +1,5 @@
+/* Only the entry point: Godot has its own zlib, libpng and so on. */
+{
+  global: aleph_one_init;
+  local: *;
+};

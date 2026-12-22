@@ -30,7 +30,18 @@ void release_all_input();
 // A web page the engine wants opened, or an empty string.
 std::string take_url();
 
+enum class State { menu, playing, terminal };
+State state();
+bool text_input();        // a text field is being edited
+std::string take_alert(); // an error to show, or an empty string
+// Asks the engine to pause and then to sleep until resumed.
+void suspend();
+void resume();
+
 // --- called by the engine ---
+void set_state(State state, bool can_sleep);
+void set_text_input(bool active);
+void alert(const std::string &message);
 // Stands in for exit(): unwinds the engine thread, leaving the host running.
 struct Exit { int code; };
 [[noreturn]] void engine_exit(int code);

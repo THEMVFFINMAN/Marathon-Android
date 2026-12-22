@@ -1,6 +1,20 @@
 class_name Scancodes
 ## Maps Godot physical keys to the SDL scancodes Aleph One expects.
 
+const W := 26
+const A := 4
+const S := 22
+const D := 7
+const F := 9
+const R := 21
+const M := 16
+const TAB := 43
+const SPACE := 44
+const ESCAPE := 41
+const UP := 82
+const LEFT_CTRL := 224
+const LEFT_SHIFT := 225
+
 const SPECIAL := {
 	KEY_ENTER: 40, KEY_ESCAPE: 41, KEY_BACKSPACE: 42, KEY_TAB: 43, KEY_SPACE: 44,
 	KEY_MINUS: 45, KEY_EQUAL: 46, KEY_BRACKETLEFT: 47, KEY_BRACKETRIGHT: 48,

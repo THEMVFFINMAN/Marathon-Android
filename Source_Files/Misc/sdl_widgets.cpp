@@ -1225,8 +1225,14 @@ void w_text_entry::set_active(bool new_active) {
 	if (new_active && !active) {
 		cursor_position = num_chars;
 		SDL_StartTextInput();
+#ifdef A1_GODOT
+		a1host::set_text_input(true);
+#endif
 	} else if (!new_active && active) {
 		SDL_StopTextInput();
+#ifdef A1_GODOT
+		a1host::set_text_input(false);
+#endif
 	}
 	widget::set_active(new_active);
 }

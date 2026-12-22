@@ -4,6 +4,7 @@
 #include <SDL2/SDL.h>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -31,6 +32,13 @@ std::atomic<uint32_t> g_buttons{ 0 };
 std::vector<void (*)()> g_exit_handlers; // engine thread only
 std::mutex g_url_mutex;
 std::string g_url;
+std::string g_alert;
+
+std::atomic<State> g_state{ State::menu };
+std::atomic<bool> g_text_input{ false };
+std::mutex g_suspend_mutex;
+std::condition_variable g_suspend_changed;
+bool g_suspended = false;
 
 uint16_t current_mods() {
 	auto down = [](int s) { return g_keys[s].load() != 0; };
@@ -58,6 +66,9 @@ bool start(const Paths &p, const std::vector<std::string> &extra) {
 		SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
 		SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
 		std::vector<std::string> args = { "alephone", "--nogl", "--no-chooser" };
+#ifdef __ANDROID__
+		args.push_back("--nojoystick"); // SDL would need its own Java activity
+#endif
 		args.insert(args.end(), extra.begin(), extra.end());
 		args.push_back(g_paths.scenario);
 		std::vector<char *> argv;
@@ -82,6 +93,7 @@ bool running() { return g_running; }
 int exit_code() { return g_exit_code; }
 
 void request_quit() {
+	resume();
 	if (!g_running) return;
 	SDL_Event e{};
 	e.type = SDL_QUIT;
@@ -193,6 +205,51 @@ void engine_exit(int code) { throw Exit{ code }; }
 int engine_atexit(void (*handler)()) {
 	g_exit_handlers.push_back(handler);
 	return 0;
+}
+
+State state() { return g_state; }
+bool text_input() { return g_text_input; }
+void set_text_input(bool active) { g_text_input = active; }
+
+void set_state(State state, bool can_sleep) {
+	g_state = state;
+	if (!can_sleep) return;
+	std::unique_lock<std::mutex> lock(g_suspend_mutex);
+	g_suspend_changed.wait(lock, [] { return !g_suspended; });
+}
+
+void suspend() {
+	if (!g_running) return;
+	release_all_input();
+	SDL_Event e{};
+	e.type = SDL_WINDOWEVENT;
+	e.window.event = SDL_WINDOWEVENT_FOCUS_LOST; // pauses a game in progress
+	SDL_PushEvent(&e);
+	std::lock_guard<std::mutex> lock(g_suspend_mutex);
+	g_suspended = true;
+}
+
+void resume() {
+	{
+		std::lock_guard<std::mutex> lock(g_suspend_mutex);
+		if (!g_suspended) return;
+		g_suspended = false;
+	}
+	SDL_Event e{};
+	e.type = SDL_WINDOWEVENT;
+	e.window.event = SDL_WINDOWEVENT_FOCUS_GAINED;
+	SDL_PushEvent(&e);
+	g_suspend_changed.notify_all();
+}
+
+void alert(const std::string &message) {
+	std::lock_guard<std::mutex> lock(g_url_mutex);
+	g_alert += (g_alert.empty() ? "" : "\n\n") + message;
+}
+
+std::string take_alert() {
+	std::lock_guard<std::mutex> lock(g_url_mutex);
+	return std::exchange(g_alert, std::string());
 }
 
 void open_url(const char *url) {

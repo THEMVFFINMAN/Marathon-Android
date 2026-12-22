@@ -4,13 +4,15 @@ extends Control
 ## Development options, after "--" on the command line:
 ##   --scenario=<dir>    game data directory
 ##   --engine-data=<dir> Aleph One's data directory
+##   --touch             show the touch controls without a touch screen
 ##   --steps=<steps>     scripted input and screenshots, see test_driver.gd
-
-const CONFIG := "user://host.cfg"
 
 var _engine: AlephOneEngine
 var _view: TextureRect
 var _message: Label
+var _touch: TouchControls
+var _setup: DataSetup
+var _keyboard_shown := false
 var _options := {}
 var _driver: Node
 var _started := false
@@ -42,54 +44,22 @@ func _ready() -> void:
 	_engine = AlephOneEngine.new()
 	add_child(_engine)
 
-	var scenario: String = _options.get("scenario", _saved_scenario())
-	if _is_scenario(scenario):
-		_start(scenario)
-	else:
-		_ask_for_scenario()
+	if _options.has("touch") or DisplayServer.is_touchscreen_available():
+		_touch = TouchControls.new()
+		_touch.engine = _engine
+		add_child(_touch)
 
-
-func _saved_scenario() -> String:
-	var config := ConfigFile.new()
-	config.load(CONFIG)
-	return config.get_value("data", "scenario", "")
-
-
-func _is_scenario(path: String) -> bool:
-	if path.is_empty():
-		return false
-	for file in DirAccess.get_files_at(path):
-		if file.get_extension().to_lower() in ["scen", "scea", "shps", "shpa"]:
-			return true
-	return false
-
-
-func _ask_for_scenario() -> void:
-	_message.text = "Choose the folder that contains your game data"
-	var dialog := FileDialog.new()
-	dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
-	dialog.access = FileDialog.ACCESS_FILESYSTEM
-	dialog.use_native_dialog = true
-	dialog.dir_selected.connect(_on_scenario_chosen)
-	add_child(dialog)
-	dialog.popup_centered_ratio(0.8)
-
-
-func _on_scenario_chosen(path: String) -> void:
-	if not _is_scenario(path):
-		_message.text = "No map or shapes files were found in that folder"
-		return
-	var config := ConfigFile.new()
-	config.set_value("data", "scenario", path)
-	config.save(CONFIG)
-	_start(path)
+	_setup = DataSetup.new()
+	_setup.scenario_ready.connect(_start)
+	add_child(_setup)
+	_setup.begin(_options.get("scenario", ""))
 
 
 func _start(scenario: String) -> void:
 	_message.text = ""
 	var user := ProjectSettings.globalize_path("user://aleph_one")
 	DirAccess.make_dir_recursive_absolute(user)
-	var data: String = _options.get("engine-data", ProjectSettings.globalize_path("res://").path_join("../../data"))
+	var data: String = _options.get("engine-data", _setup.engine_data_dir())
 	_started = _engine.start(data.simplify_path(), scenario, user)
 
 	var player := AudioStreamPlayer.new()
@@ -114,13 +84,44 @@ func _process(_delta: float) -> void:
 	var url := _engine.take_url()
 	if url:
 		OS.shell_open(url)
+	_update_keyboard()
+	var alert := _engine.take_alert()
+	if alert:
+		_message.text = alert
+		if _engine.is_running():
+			OS.alert(alert)
 	if not _engine.is_running():
-		get_tree().quit(_engine.get_exit_code())
+		_started = false
+		if _message.text.is_empty():
+			get_tree().quit(_engine.get_exit_code())
+
+
+## Shows the on-screen keyboard while the engine edits a text field.
+func _update_keyboard() -> void:
+	var wanted := _engine.is_editing_text()
+	if wanted == _keyboard_shown or not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		return
+	_keyboard_shown = wanted
+	if wanted:
+		DisplayServer.virtual_keyboard_show("")
+	else:
+		DisplayServer.virtual_keyboard_hide()
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _engine:
-		_engine.release_all_input()
+	if not _engine or not _started:
+		return
+	match what:
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_engine.release_all_input()
+		NOTIFICATION_APPLICATION_PAUSED:
+			_engine.suspend()
+		NOTIFICATION_APPLICATION_RESUMED:
+			_engine.resume()
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			_engine.send_key(Scancodes.ESCAPE, true)
+			await get_tree().create_timer(0.1).timeout
+			_engine.send_key(Scancodes.ESCAPE, false)
 
 
 ## Converts a position in this control to engine pixels.
