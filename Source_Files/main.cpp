@@ -5,7 +5,12 @@
 #include "alephversion.h"
 #include <SDL2/SDL_main.h>
 
+#ifdef A1_GODOT
+#include "a1_host.h"
+int a1_engine_main(int argc, char** argv)
+#else
 int main(int argc, char** argv)
+#endif
 {
 	// Print banner (don't bother if this doesn't appear when started from a GUI)
 	char app_name_version[256];
@@ -51,6 +56,11 @@ int main(int argc, char** argv)
 		// Run the main loop
 		main_event_loop();
 	}
+#ifdef A1_GODOT
+	catch (const a1host::Exit& e) {
+		code = e.code;
+	}
+#endif
 	catch (std::exception& e) {
 		try
 		{

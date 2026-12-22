@@ -28,6 +28,9 @@
  */
 
 #include "cseries.h"
+#ifdef A1_GODOT
+#include "a1_host.h"
+#endif
 #include <math.h>
 
 #include "mouse.h"
@@ -146,7 +149,11 @@ fixed_yaw_pitch pull_mouselook_delta()
 void
 mouse_buttons_become_keypresses(Uint8* ioKeyMap)
 {
+#ifdef A1_GODOT
+		uint8 buttons = static_cast<uint8>(a1host::mouse_buttons());
+#else
 		uint8 buttons = SDL_GetMouseState(NULL, NULL);
+#endif
 		uint8 orig_buttons = buttons;
 		buttons &= button_mask;				// Mask out disabled buttons
 

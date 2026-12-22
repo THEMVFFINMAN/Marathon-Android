@@ -27,6 +27,9 @@
  *  Loren Petrich, Dec 23, 2000; moved shared content into screen_shared.cpp
  */
 #include "cseries.h"
+#ifdef A1_GODOT
+#include "a1_host.h"
+#endif
 
 #include <math.h>
 #include <ctype.h>
@@ -2314,6 +2317,10 @@ void MainScreenUpdateRect(int x, int y, int w, int h)
 }
 void MainScreenUpdateRects(size_t count, const SDL_Rect *rects)
 {
+#ifdef A1_GODOT
+	a1host::present(main_surface->pixels, main_surface->w, main_surface->h, main_surface->pitch, main_surface->format->format);
+	return;
+#endif
 	SDL_UpdateTexture(main_texture, NULL, main_surface->pixels, main_surface->pitch);
 	SDL_RenderClear(main_render);
 	SDL_RenderCopy(main_render, main_texture, NULL, NULL);

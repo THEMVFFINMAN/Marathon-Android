@@ -1,0 +1,9 @@
+[configuration]
+
+entry_symbol = "aleph_one_init"
+compatibility_minimum = "4.8"
+
+[libraries]
+
+windows.x86_64 = "res://bin/windows/libaleph_one.dll"
+android.arm64 = "res://bin/android/arm64-v8a/libaleph_one.so"

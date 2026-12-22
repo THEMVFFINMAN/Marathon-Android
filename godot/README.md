@@ -1,0 +1,41 @@
+# Marathon-Android
+
+Aleph One's engine running inside Godot 4.8 as a GDExtension.
+
+The engine is the real C++ code in `Source_Files/`, on its own thread. Godot
+shows its frames, plays its audio and sends it input. Changes to engine files
+are guarded by `A1_GODOT`, so upstream changes can still be merged.
+
+- `native/`: the extension, its CMake build and its vcpkg dependencies
+- `project/`: the Godot project
+
+Game data is **not** included. Point the app at a folder holding the original
+files (`Map.scen`, `Shapes.shps`, `Sounds.sndz`, and so on).
+
+## Status
+
+- Windows: playable with keyboard and mouse
+- Android: in progress
+
+## Building (from a Windows machine)
+
+Needs MinGW-w64, CMake, Ninja, vcpkg, godot-cpp (4.8 API) at
+`../deps/godot-cpp`, and NDK r28 for Android.
+
+1. `vcpkg install` with `--x-manifest-root=godot/native`,
+   `--overlay-triplets=godot/native/triplets`,
+   `--overlay-ports=godot/native/ports`, `--host-triplet=a1-mingw` and
+   `--triplet=a1-mingw` (Windows) or `--triplet=a1-android` (arm64).
+2. Configure `godot/native` with CMake using vcpkg's toolchain file, the same
+   triplets, `VCPKG_INSTALLED_DIR` set to that install and
+   `VCPKG_MANIFEST_INSTALL=OFF`. For Android also set
+   `VCPKG_CHAINLOAD_TOOLCHAIN_FILE` to the NDK's `android.toolchain.cmake`,
+   `ANDROID_ABI=arm64-v8a` and `ANDROID_PLATFORM=android-28`.
+3. Build the `aleph_one` target. The library lands in `project/bin/`.
+
+Automated check: `godot --path godot/project -- --scenario=<dir> --steps="..."`,
+see `project/test_driver.gd`.
+
+## Licence
+
+GPLv3 or later, as Aleph One; see `COPYING`.

@@ -27,7 +27,55 @@
 #include "confpaths.h"
 #endif
 
-#if defined(__APPLE__) && defined(__MACH__)
+#if defined(A1_GODOT)
+#include "a1_host.h"
+
+char get_path_list_separator()
+{
+#ifdef __WIN32__
+	return ';';
+#else
+	return ':';
+#endif
+}
+
+// The host supplies every location, so nothing is written outside its sandbox.
+std::string get_data_path(CSPathType type)
+{
+	const auto& host = a1host::paths();
+	switch (type) {
+		case kPathLocalData:
+		case kPathLogs:
+		case kPathPreferences:
+			return host.user;
+		case kPathDefaultData:
+			return host.engine_data;
+		case kPathScreenshots:
+			return host.user + "/Screenshots";
+		case kPathSavedGames:
+			return host.user + "/Saved Games";
+		case kPathQuickSaves:
+			return host.user + "/Quick Saves";
+		case kPathImageCache:
+			return host.user + "/Image Cache";
+		case kPathRecordings:
+			return host.user + "/Recordings";
+		default:
+			return "";
+	}
+}
+
+std::string get_application_name()
+{
+	return std::string(A1_DISPLAY_NAME);
+}
+
+std::string get_application_identifier()
+{
+	return std::string("org.bungie.source.AlephOne");
+}
+
+#elif defined(__APPLE__) && defined(__MACH__)
 
 char get_path_list_separator()
 {

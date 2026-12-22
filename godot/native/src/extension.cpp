@@ -1,0 +1,136 @@
+// Godot 4.8 GDExtension exposing the Aleph One engine.
+// Licensed under the GNU GPL v3 or later; see COPYING.
+#include "a1_host.h"
+
+#include <gdextension_interface.h>
+#include <godot_cpp/classes/audio_frame.hpp>
+#include <godot_cpp/classes/audio_stream.hpp>
+#include <godot_cpp/classes/audio_stream_playback_resampled.hpp>
+#include <godot_cpp/classes/image.hpp>
+#include <godot_cpp/classes/image_texture.hpp>
+#include <godot_cpp/classes/node.hpp>
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/godot.hpp>
+#include <cstring>
+
+using namespace godot;
+
+static std::string utf8(const String &s) { return std::string(s.utf8().get_data()); }
+
+class AlephOneEngine : public Node {
+	GDCLASS(AlephOneEngine, Node)
+	uint64_t serial = 0;
+	std::vector<uint8_t> frame;
+	Ref<ImageTexture> texture;
+	Vector2i size;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("start", "engine_data", "scenario", "user_dir", "extra_args"), &AlephOneEngine::start, DEFVAL(PackedStringArray()));
+		ClassDB::bind_method(D_METHOD("is_running"), &AlephOneEngine::is_running);
+		ClassDB::bind_method(D_METHOD("get_exit_code"), &AlephOneEngine::get_exit_code);
+		ClassDB::bind_method(D_METHOD("stop"), &AlephOneEngine::stop);
+		ClassDB::bind_method(D_METHOD("poll_frame"), &AlephOneEngine::poll_frame);
+		ClassDB::bind_method(D_METHOD("get_texture"), &AlephOneEngine::get_texture);
+		ClassDB::bind_method(D_METHOD("get_frame_size"), &AlephOneEngine::get_frame_size);
+		ClassDB::bind_method(D_METHOD("send_key", "scancode", "pressed"), &AlephOneEngine::send_key);
+		ClassDB::bind_method(D_METHOD("send_text", "text"), &AlephOneEngine::send_text);
+		ClassDB::bind_method(D_METHOD("send_mouse_motion", "position", "relative"), &AlephOneEngine::send_mouse_motion);
+		ClassDB::bind_method(D_METHOD("send_mouse_button", "button", "pressed", "position"), &AlephOneEngine::send_mouse_button);
+		ClassDB::bind_method(D_METHOD("send_mouse_wheel", "delta"), &AlephOneEngine::send_mouse_wheel);
+		ClassDB::bind_method(D_METHOD("take_url"), &AlephOneEngine::take_url);
+		ClassDB::bind_method(D_METHOD("release_all_input"), &AlephOneEngine::release_all_input);
+	}
+
+public:
+	bool start(const String &data, const String &scenario, const String &user, const PackedStringArray &extra) {
+		std::vector<std::string> args;
+		for (int i = 0; i < extra.size(); ++i) args.push_back(utf8(extra[i]));
+		return a1host::start({ utf8(data), utf8(scenario), utf8(user) }, args);
+	}
+	bool is_running() const { return a1host::running(); }
+	int get_exit_code() const { return a1host::exit_code(); }
+	void stop() {
+		a1host::request_quit();
+	}
+	// Returns true when a new frame was uploaded to the texture.
+	bool poll_frame() {
+		int w = 0, h = 0;
+		if (!a1host::copy_frame(serial, frame, w, h)) return false;
+		PackedByteArray bytes;
+		bytes.resize(frame.size());
+		std::memcpy(bytes.ptrw(), frame.data(), frame.size());
+		Ref<Image> image = Image::create_from_data(w, h, false, Image::FORMAT_RGBA8, bytes);
+		if (texture.is_null() || size != Vector2i(w, h)) {
+			texture = ImageTexture::create_from_image(image);
+			size = Vector2i(w, h);
+		} else {
+			texture->update(image);
+		}
+		return true;
+	}
+	Ref<ImageTexture> get_texture() const { return texture; }
+	Vector2i get_frame_size() const { return size; }
+	void send_key(int sc, bool pressed) { a1host::key(sc, pressed); }
+	void send_text(const String &t) { a1host::text(utf8(t)); }
+	void send_mouse_motion(Vector2i p, Vector2i r) { a1host::mouse_motion(p.x, p.y, r.x, r.y); }
+	void send_mouse_button(int b, bool pressed, Vector2i p) { a1host::mouse_button(b, pressed, p.x, p.y); }
+	void send_mouse_wheel(int d) { a1host::mouse_wheel(d); }
+	String take_url() { return String::utf8(a1host::take_url().c_str()); }
+	void release_all_input() { a1host::release_all_input(); }
+};
+
+class AlephOneAudioPlayback : public AudioStreamPlaybackResampled {
+	GDCLASS(AlephOneAudioPlayback, AudioStreamPlaybackResampled)
+	bool active = false;
+
+protected:
+	static void _bind_methods() {}
+
+public:
+	void _start(double) override { active = true; begin_resample(); }
+	void _stop() override { active = false; }
+	bool _is_playing() const override { return active; }
+	float _get_stream_sampling_rate() const override { return static_cast<float>(a1host_audio_rate()); }
+	int32_t _mix_resampled(AudioFrame *dst, int32_t frames) override {
+		static_assert(sizeof(AudioFrame) == 2 * sizeof(float), "AudioFrame must be stereo float");
+		if (!active || !a1host_mix_audio(reinterpret_cast<float *>(dst), frames))
+			std::memset(dst, 0, sizeof(AudioFrame) * frames);
+		return frames;
+	}
+};
+
+class AlephOneAudioStream : public AudioStream {
+	GDCLASS(AlephOneAudioStream, AudioStream)
+protected:
+	static void _bind_methods() {}
+
+public:
+	Ref<AudioStreamPlayback> _instantiate_playback() const override {
+		Ref<AlephOneAudioPlayback> p;
+		p.instantiate();
+		return p;
+	}
+	double _get_length() const override { return 0.0; }
+};
+
+static void initialize(ModuleInitializationLevel level) {
+	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
+	GDREGISTER_CLASS(AlephOneAudioPlayback);
+	GDREGISTER_CLASS(AlephOneAudioStream);
+	GDREGISTER_CLASS(AlephOneEngine);
+}
+
+static void uninitialize(ModuleInitializationLevel level) {
+	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
+	a1host::request_quit();
+	a1host::join();
+}
+
+extern "C" GDExtensionBool GDE_EXPORT aleph_one_init(GDExtensionInterfaceGetProcAddress get_proc, GDExtensionClassLibraryPtr library, GDExtensionInitialization *init) {
+	GDExtensionBinding::InitObject obj(get_proc, library, init);
+	obj.register_initializer(initialize);
+	obj.register_terminator(uninitialize);
+	obj.set_minimum_library_initialization_level(MODULE_INITIALIZATION_LEVEL_SCENE);
+	return obj.init();
+}

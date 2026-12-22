@@ -117,7 +117,9 @@ extern void system_launch_url_in_browser(const char *url);
 #else
 void system_launch_url_in_browser(const char *url)
 {
-#if defined(__WIN32__)
+#if defined(A1_GODOT)
+	a1host::open_url(url);
+#elif defined(__WIN32__)
 	ShellExecuteW(NULL, L"open", utf8_to_wide(url).c_str(), NULL, NULL, SW_SHOWNORMAL);
 #else
 	pid_t pid = fork();

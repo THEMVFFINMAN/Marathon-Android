@@ -81,6 +81,9 @@ public:
 	uint32_t GetFrequency() const { return audio_parameters.rate; }
 	uint32_t GetElapsedPauseTime() const { return elapsed_pause_time; }
 	void GetPlayBackAudio(uint8* data, int length);
+#ifdef A1_GODOT
+	bool HostMix(float* out, int frames);
+#endif
 	HrtfSupport GetHrtfSupport() const;
 	bool IsHrtfEnabled() const;
 	bool IsBalanceRewindSound() const { return audio_parameters.balance_rewind; }

@@ -409,8 +409,62 @@ OpenALManager::OpenALManager(const AudioParameters& parameters) {
 void OpenALManager::MixerCallback(void* usr, uint8* stream, int len) {
 	auto manager = (OpenALManager*)usr;
 	int frameSize = manager->sdl_audio_specs_obtained.channels * SDL_AUDIO_BITSIZE(manager->sdl_audio_specs_obtained.format) / 8;
+#ifdef A1_GODOT
+	// Godot pulls audio through a1host_mix_audio; SDL's dummy device stays silent.
+	(void)frameSize;
+	SDL_memset(stream, manager->sdl_audio_specs_obtained.silence, len);
+#else
 	manager->GetPlayBackAudio(stream, len / frameSize);
+#endif
 }
+
+#ifdef A1_GODOT
+#include <mutex>
+#include <vector>
+
+// Guards the manager's lifetime against Godot's audio thread.
+static std::mutex a1host_audio_mutex;
+
+int a1host_audio_rate() {
+	std::lock_guard<std::mutex> guard(a1host_audio_mutex);
+	auto manager = OpenALManager::Get();
+	return manager ? manager->GetFrequency() : 44100;
+}
+
+bool a1host_mix_audio(float* out, int frames) {
+	std::lock_guard<std::mutex> guard(a1host_audio_mutex);
+	auto manager = OpenALManager::Get();
+	return manager && manager->HostMix(out, frames);
+}
+
+bool OpenALManager::HostMix(float* out, int frames) {
+	if (SDL_GetAudioStatus() != SDL_AUDIO_PLAYING) return false;
+	const auto& spec = sdl_audio_specs_obtained;
+	const int channels = spec.channels;
+	static std::vector<uint8> buffer;
+	buffer.resize(static_cast<size_t>(frames) * channels * SDL_AUDIO_BITSIZE(spec.format) / 8);
+
+	SDL_LockAudio();
+	GetPlayBackAudio(buffer.data(), frames);
+	SDL_UnlockAudio();
+
+	for (int i = 0; i < frames; ++i) {
+		for (int c = 0; c < 2; ++c) {
+			const int index = i * channels + (channels > 1 ? c : 0);
+			float sample = 0.f;
+			switch (spec.format) {
+				case AUDIO_F32SYS: sample = reinterpret_cast<const float*>(buffer.data())[index]; break;
+				case AUDIO_S32SYS: sample = reinterpret_cast<const Sint32*>(buffer.data())[index] / 2147483648.f; break;
+				case AUDIO_S16SYS: sample = reinterpret_cast<const Sint16*>(buffer.data())[index] / 32768.f; break;
+				case AUDIO_U8: sample = (buffer[index] - 128) / 128.f; break;
+				default: break;
+			}
+			out[i * 2 + c] = sample;
+		}
+	}
+	return true;
+}
+#endif
 
 void OpenALManager::CleanEverything() {
 	Stop();
@@ -470,6 +524,9 @@ void OpenALManager::UpdateParameters(const AudioParameters& parameters) {
 }
 
 void OpenALManager::Shutdown() {
+#ifdef A1_GODOT
+	std::lock_guard<std::mutex> guard(a1host_audio_mutex);
+#endif
 	delete instance;
 	instance = nullptr;
 }

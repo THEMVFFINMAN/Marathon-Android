@@ -229,7 +229,9 @@ void initialize_application(void)
 {
 #if defined(__WIN32__)
 	if (LoadLibraryW(L"exchndl.dll")) shell_options.debug = true;
+#ifndef A1_GODOT
 	SDL_setenv("SDL_AUDIODRIVER", "directsound", 0);
+#endif
 #endif
 
 	// Initialize SDL
@@ -441,6 +443,12 @@ void initialize_application(void)
 		string legacy_data_path = get_data_path(kPathLegacyData);
 		if (!legacy_data_path.empty())
 			data_search_path.push_back(DirectorySpecifier(legacy_data_path));
+#ifdef A1_GODOT
+		// The scenario is chosen by the host, so Aleph One's own fonts, theme
+		// and MML live in a separate directory.
+		if (shell_options.directory != "")
+			data_search_path.push_back(get_data_path(kPathDefaultData));
+#endif
 		data_search_path.push_back(local_data_dir);
 	}
 
@@ -1414,6 +1422,11 @@ static void process_event(const SDL_Event &event)
 		break;
 		
 	case SDL_QUIT:
+#ifdef A1_GODOT
+		// The host is closing: a confirmation dialog would never be answered.
+		set_game_state(_quit_game);
+		break;
+#endif
 		if (get_game_state() == _game_in_progress)
 			do_menu_item_command(mGame, iQuitGame, false);
 		else

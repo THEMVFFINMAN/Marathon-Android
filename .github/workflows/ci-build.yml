@@ -1,6 +1,7 @@
 name: CI-build
 
-on: [push, pull_request]
+# Marathon-Android: manual only; the upstream build matrix is not needed here.
+on: workflow_dispatch
 
 jobs:
   linux:

@@ -77,6 +77,9 @@ Feb 20, 2002 (Woody Zenfell):
 */
 
 #include "cseries.h"
+#ifdef A1_GODOT
+#include "a1_host.h"
+#endif
 #include <string.h>
 #include <stdlib.h>
 
@@ -1237,6 +1240,9 @@ uint32 parse_keymap(void)
 	memset(key_map, 0, sizeof(key_map));
       } else {
 		  memcpy(key_map, SDL_GetKeyboardState(NULL), sizeof(key_map));
+#ifdef A1_GODOT
+		  a1host::merge_keys(key_map, sizeof(key_map));
+#endif
 		  auto mod_state = SDL_GetModState();
 		  key_map[SDL_SCANCODE_CAPSLOCK] = mod_state & KMOD_CAPS ? 1 : 0;
       }

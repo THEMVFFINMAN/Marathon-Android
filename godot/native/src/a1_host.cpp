@@ -1,0 +1,217 @@
+// Licensed under the GNU GPL v3 or later; see COPYING.
+#include "a1_host.h"
+
+#include <SDL2/SDL.h>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <thread>
+#include <utility>
+
+int a1_engine_main(int argc, char **argv);
+
+namespace a1host {
+namespace {
+Paths g_paths;
+std::thread g_thread;
+std::atomic<bool> g_running{ false };
+std::atomic<int> g_exit_code{ 0 };
+
+std::mutex g_frame_mutex;
+std::vector<uint8_t> g_frame;
+int g_w = 0, g_h = 0;
+uint64_t g_serial = 0;
+
+std::atomic<uint8_t> g_keys[SDL_NUM_SCANCODES];
+std::atomic<uint32_t> g_buttons{ 0 };
+
+std::vector<void (*)()> g_exit_handlers; // engine thread only
+std::mutex g_url_mutex;
+std::string g_url;
+
+uint16_t current_mods() {
+	auto down = [](int s) { return g_keys[s].load() != 0; };
+	uint16_t m = KMOD_NONE;
+	if (down(SDL_SCANCODE_LSHIFT)) m |= KMOD_LSHIFT;
+	if (down(SDL_SCANCODE_RSHIFT)) m |= KMOD_RSHIFT;
+	if (down(SDL_SCANCODE_LCTRL)) m |= KMOD_LCTRL;
+	if (down(SDL_SCANCODE_RCTRL)) m |= KMOD_RCTRL;
+	if (down(SDL_SCANCODE_LALT)) m |= KMOD_LALT;
+	if (down(SDL_SCANCODE_RALT)) m |= KMOD_RALT;
+	return m;
+}
+} // namespace
+
+bool start(const Paths &p, const std::vector<std::string> &extra) {
+	// The engine keeps global state, so it can only run once per process.
+	static bool started = false;
+	if (started) return false;
+	started = true;
+	g_paths = p;
+	g_running = true;
+	g_thread = std::thread([extra]() {
+		SDL_SetMainReady();
+		SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+		SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
+		SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+		std::vector<std::string> args = { "alephone", "--nogl", "--no-chooser" };
+		args.insert(args.end(), extra.begin(), extra.end());
+		args.push_back(g_paths.scenario);
+		std::vector<char *> argv;
+		for (auto &a : args) argv.push_back(a.data());
+		argv.push_back(nullptr);
+		try {
+			g_exit_code = a1_engine_main(static_cast<int>(args.size()), argv.data());
+		} catch (const Exit &e) { // thrown while parsing options
+			g_exit_code = e.code;
+		}
+		while (!g_exit_handlers.empty()) {
+			auto handler = g_exit_handlers.back();
+			g_exit_handlers.pop_back();
+			handler();
+		}
+		g_running = false;
+	});
+	return true;
+}
+
+bool running() { return g_running; }
+int exit_code() { return g_exit_code; }
+
+void request_quit() {
+	if (!g_running) return;
+	SDL_Event e{};
+	e.type = SDL_QUIT;
+	SDL_PushEvent(&e);
+}
+
+void join() {
+	if (!g_thread.joinable()) return;
+	// The engine drops queued events at some transitions, so keep asking.
+	for (int i = 0; i < 50 && g_running; ++i) {
+		request_quit();
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	}
+	if (g_running) {
+		// Unloading this library under a live thread would crash.
+		std::fprintf(stderr, "The engine did not stop in time\n");
+		std::_Exit(g_exit_code);
+	}
+	g_thread.join();
+}
+
+bool copy_frame(uint64_t &last, std::vector<uint8_t> &out, int &w, int &h) {
+	std::lock_guard<std::mutex> lock(g_frame_mutex);
+	if (g_serial == last) return false;
+	last = g_serial;
+	out = g_frame;
+	w = g_w;
+	h = g_h;
+	return true;
+}
+
+void present(const void *pixels, int w, int h, int pitch, uint32_t format) {
+	std::lock_guard<std::mutex> lock(g_frame_mutex);
+	g_frame.resize(static_cast<size_t>(w) * h * 4);
+	SDL_ConvertPixels(w, h, format, pixels, pitch, SDL_PIXELFORMAT_RGBA32, g_frame.data(), w * 4);
+	for (size_t i = 3; i < g_frame.size(); i += 4) g_frame[i] = 255;
+	g_w = w;
+	g_h = h;
+	++g_serial;
+}
+
+void key(int sc, bool pressed) {
+	if (sc <= 0 || sc >= SDL_NUM_SCANCODES) return;
+	const bool was = g_keys[sc].exchange(pressed ? 1 : 0) != 0;
+	if (!g_running) return;
+	SDL_Event e{};
+	e.type = pressed ? SDL_KEYDOWN : SDL_KEYUP;
+	e.key.state = pressed ? SDL_PRESSED : SDL_RELEASED;
+	e.key.repeat = pressed && was;
+	e.key.keysym.scancode = static_cast<SDL_Scancode>(sc);
+	e.key.keysym.sym = SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(sc));
+	e.key.keysym.mod = current_mods();
+	SDL_PushEvent(&e);
+}
+
+void text(const std::string &s) {
+	if (!g_running || s.size() >= SDL_TEXTINPUTEVENT_TEXT_SIZE) return;
+	SDL_Event e{};
+	e.type = SDL_TEXTINPUT;
+	std::memcpy(e.text.text, s.c_str(), s.size() + 1);
+	SDL_PushEvent(&e);
+}
+
+// Window ID stays 0 so SDL's renderer does not rescale these coordinates:
+// the host already sends them in engine pixels.
+void mouse_motion(int x, int y, int dx, int dy) {
+	if (!g_running) return;
+	SDL_Event e{};
+	e.type = SDL_MOUSEMOTION;
+	e.motion.state = g_buttons;
+	e.motion.x = x;
+	e.motion.y = y;
+	e.motion.xrel = dx;
+	e.motion.yrel = dy;
+	SDL_PushEvent(&e);
+}
+
+void mouse_button(int b, bool pressed, int x, int y) {
+	if (b < 1 || b > 5) return;
+	if (pressed) g_buttons |= SDL_BUTTON(b);
+	else g_buttons &= ~SDL_BUTTON(b);
+	if (!g_running) return;
+	SDL_Event e{};
+	e.type = pressed ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+	e.button.button = static_cast<Uint8>(b);
+	e.button.state = pressed ? SDL_PRESSED : SDL_RELEASED;
+	e.button.clicks = 1;
+	e.button.x = x;
+	e.button.y = y;
+	SDL_PushEvent(&e);
+}
+
+void mouse_wheel(int dy) {
+	if (!g_running) return;
+	SDL_Event e{};
+	e.type = SDL_MOUSEWHEEL;
+	e.wheel.y = dy;
+	SDL_PushEvent(&e);
+}
+
+void release_all_input() {
+	for (int i = 1; i < SDL_NUM_SCANCODES; ++i)
+		if (g_keys[i]) key(i, false);
+	g_buttons = 0;
+}
+
+void engine_exit(int code) { throw Exit{ code }; }
+
+int engine_atexit(void (*handler)()) {
+	g_exit_handlers.push_back(handler);
+	return 0;
+}
+
+void open_url(const char *url) {
+	std::lock_guard<std::mutex> lock(g_url_mutex);
+	g_url = url;
+}
+
+std::string take_url() {
+	std::lock_guard<std::mutex> lock(g_url_mutex);
+	return std::exchange(g_url, std::string());
+}
+
+const Paths &paths() { return g_paths; }
+
+void merge_keys(uint8_t *map, size_t count) {
+	for (size_t i = 0; i < count && i < SDL_NUM_SCANCODES; ++i)
+		if (g_keys[i]) map[i] = 1;
+}
+
+uint32_t mouse_buttons() { return g_buttons; }
+
+} // namespace a1host
