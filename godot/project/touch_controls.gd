@@ -178,12 +178,25 @@ func _is_custom(button: Array) -> bool:
 
 
 func _radius(button: Array) -> float:
-	return button[4] * (layout.scale_of(button[0]) if _is_custom(button) else 1.0)
+	if _is_custom(button):
+		return button[4] * layout.scale_of(button[0])
+	return minf(button[4], _terminal_margin() * 0.5 - 3.0)
 
 
 func _center(button: Array) -> Vector2:
 	var at: Vector2 = button[2] * size + button[3] - Vector2(0, button[2].y * _bar_height())
-	return layout.place(button[0], at, size) if _is_custom(button) else at
+	if _is_custom(button):
+		return layout.place(button[0], at, size)
+	# Keep beside the terminal's text, never over it.
+	var inset := minf(absf(button[3].x), _terminal_margin() - _radius(button) - 2.0)
+	return Vector2(size.x - inset if button[2].x > 0.5 else inset, at.y)
+
+
+## The empty space on each side of a terminal's text. The terminal is twice as
+## wide as it is high and fills the game's view; its own border is a tenth of it.
+func _terminal_margin() -> float:
+	var width := minf(size.x, 2.0 * minf(size.y, size.x / 1.6))
+	return (size.x - width) * 0.5 + width * 0.095
 
 
 func _stick_rest() -> Vector2:
