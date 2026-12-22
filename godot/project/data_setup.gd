@@ -25,14 +25,14 @@ func _ready() -> void:
 
 
 func begin(requested: String) -> void:
-	if not OS.has_feature("editor"):
-		progress.emit("Preparing Marathon...")
-		await get_tree().process_frame
-		await get_tree().process_frame
-		if not await _unpack("engine", ENGINE_ZIP, ENGINE_DIR):
-			push_error("The engine's data files are missing from this build")
-		await _unpack("game", BUNDLED_ZIP, BUNDLED_DIR)
-		progress.emit("")
+	progress.emit("Preparing Marathon...")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# In the editor the engine's data is read straight from the repository.
+	if not OS.has_feature("editor") and not await _unpack("engine", ENGINE_ZIP, ENGINE_DIR):
+		push_error("The engine's data files are missing from this build")
+	await _unpack("game", BUNDLED_ZIP, BUNDLED_DIR)
+	progress.emit("")
 	var config := ConfigFile.new()
 	config.load(CONFIG)
 	for path in [requested, config.get_value("data", "scenario", ""), ProjectSettings.globalize_path(BUNDLED_DIR)]:
@@ -49,7 +49,7 @@ func engine_data_dir() -> String:
 
 
 static func is_scenario(path: String) -> bool:
-	if path.is_empty():
+	if path.is_empty() or not DirAccess.dir_exists_absolute(path):
 		return false
 	for file in DirAccess.get_files_at(path):
 		if file.get_extension().to_lower() in DATA_TYPES:

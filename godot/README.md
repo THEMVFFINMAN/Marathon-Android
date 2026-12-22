@@ -11,7 +11,8 @@ are guarded by `A1_GODOT`, so upstream changes can still be merged.
 
 Game data is not in this repository. `tools/pack_data.py` puts it into the app
 from a folder holding the original files (`Map.scen`, `Shapes.shps`,
-`Sounds.sndz`, and so on). An app built without it asks for it on first start.
+`Sounds.sndz`, and so on). Run it once before
+starting the project in the editor, too. Without it the app asks for the files.
 
 ## Status
 
