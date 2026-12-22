@@ -27,6 +27,8 @@ int g_w = 0, g_h = 0;
 uint64_t g_serial = 0;
 
 std::atomic<uint8_t> g_keys[SDL_NUM_SCANCODES];
+// Pressed since the engine last looked, so that a quick tap is not missed.
+std::atomic<uint8_t> g_tapped[SDL_NUM_SCANCODES];
 std::atomic<uint32_t> g_buttons{ 0 };
 
 std::vector<void (*)()> g_exit_handlers; // engine thread only
@@ -138,6 +140,7 @@ void present(const void *pixels, int w, int h, int pitch, uint32_t format) {
 void key(int sc, bool pressed) {
 	if (sc <= 0 || sc >= SDL_NUM_SCANCODES) return;
 	const bool was = g_keys[sc].exchange(pressed ? 1 : 0) != 0;
+	if (pressed) g_tapped[sc] = 1;
 	if (!g_running) return;
 	SDL_Event e{};
 	e.type = pressed ? SDL_KEYDOWN : SDL_KEYUP;
@@ -213,6 +216,8 @@ void set_text_input(bool active) { g_text_input = active; }
 
 void set_state(State state, bool can_sleep) {
 	g_state = state;
+	if (state == State::menu)
+		for (auto &tapped : g_tapped) tapped = 0; // menus use key events instead
 	if (!can_sleep) return;
 	std::unique_lock<std::mutex> lock(g_suspend_mutex);
 	g_suspend_changed.wait(lock, [] { return !g_suspended; });
@@ -266,7 +271,7 @@ const Paths &paths() { return g_paths; }
 
 void merge_keys(uint8_t *map, size_t count) {
 	for (size_t i = 0; i < count && i < SDL_NUM_SCANCODES; ++i)
-		if (g_keys[i]) map[i] = 1;
+		if (g_tapped[i].exchange(0) | g_keys[i]) map[i] = 1;
 }
 
 uint32_t mouse_buttons() { return g_buttons; }

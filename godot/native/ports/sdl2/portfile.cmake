@@ -19,6 +19,13 @@ vcpkg_replace_string("${SOURCE_PATH}/src/file/SDL_rwops.c"
     "SDL_AndroidGetInternalStoragePath(), file);"
     "\".\", file);")
 
+vcpkg_replace_string("${SOURCE_PATH}/src/core/android/SDL_android.c"
+    "(*env)->CallStaticVoidMethod(env, mAudioManagerClass, midAudioSetThreadPriority, iscapture, device_id);"
+    "if (env) (*env)->CallStaticVoidMethod(env, mAudioManagerClass, midAudioSetThreadPriority, iscapture, device_id);")
+vcpkg_replace_string("${SOURCE_PATH}/src/core/android/SDL_android.c"
+    "return (*env)->CallStaticBooleanMethod(env, mActivityClass, midShouldMinimizeOnFocusLoss);"
+    "return env ? (*env)->CallStaticBooleanMethod(env, mActivityClass, midShouldMinimizeOnFocusLoss) : SDL_FALSE;")
+
 string(COMPARE EQUAL "${VCPKG_LIBRARY_LINKAGE}" "static" SDL_STATIC)
 string(COMPARE EQUAL "${VCPKG_LIBRARY_LINKAGE}" "dynamic" SDL_SHARED)
 string(COMPARE EQUAL "${VCPKG_CRT_LINKAGE}" "static" FORCE_STATIC_VCRT)

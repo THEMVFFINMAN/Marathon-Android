@@ -15,7 +15,8 @@ files (`Map.scen`, `Shapes.shps`, `Sounds.sndz`, and so on).
 ## Status
 
 - Windows: playable with keyboard and mouse
-- Android: in progress
+- Android (arm64, Android 9 or newer): playable with touch controls in an
+  emulator; not yet tested on a phone. No gamepad support yet.
 
 ## Building (from a Windows machine)
 
@@ -32,6 +33,8 @@ Needs MinGW-w64, CMake, Ninja, vcpkg, godot-cpp (4.8 API) at
    `VCPKG_CHAINLOAD_TOOLCHAIN_FILE` to the NDK's `android.toolchain.cmake`,
    `ANDROID_ABI=arm64-v8a` and `ANDROID_PLATFORM=android-28`.
 3. Build the `aleph_one` target. The library lands in `project/bin/`.
+4. For Android, run `tools/pack_engine_data.py`, then export the `Android`
+   preset from Godot. The player picks a zip of the game data on first start.
 
 Automated check: `godot --path godot/project -- --scenario=<dir> --steps="..."`,
 see `project/test_driver.gd`.
