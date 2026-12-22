@@ -10,6 +10,7 @@ extends Control
 ##   --touch             show the touch controls without a touch screen
 ##                       (Ctrl+T switches them while running; the mouse is a finger)
 ##   --steps=<steps>     scripted input and screenshots, see test_driver.gd
+##   --steps=@<file>     the same, from a file
 
 var _engine: AlephOneEngine
 var _view: TextureRect
@@ -85,7 +86,10 @@ func _start(scenario: String) -> void:
 	if _options.has("steps"):
 		_driver = preload("res://test_driver.gd").new()
 		_driver.engine = _engine
-		_driver.steps = String(_options["steps"]).split(";", false)
+		var steps := String(_options["steps"])
+		if steps.begins_with("@"):
+			steps = FileAccess.get_file_as_string(steps.substr(1))
+		_driver.steps = steps.split(";", false)
 		add_child(_driver)
 
 
