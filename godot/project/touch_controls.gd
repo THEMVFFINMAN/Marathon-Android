@@ -2,11 +2,11 @@ class_name TouchControls
 extends Control
 ## On-screen controls: a floating stick on the left, drag to look on the right,
 ## and buttons. Hidden in menus, where a touch acts as a mouse click. The stick
-## sets a speed: a light push walks slowly and a full push runs.
+## sets a speed: a light push walks slowly and a full push runs. It must never
+## press the run key, which Marathon treats as "use" when tapped twice.
 
 const STICK_RADIUS := 95.0
 const STICK_DEAD_ZONE := 0.15
-const SWIM_THRESHOLD := 0.9
 const LOOK_SPEED := 1.1
 const MARGIN := 24.0
 const STICK_REST_HEIGHT := 330.0
@@ -25,8 +25,8 @@ const PLAY_BUTTONS := [
 	["FIRE", Scancodes.SPACE, Vector2(1, 1), Vector2(-115, -255), 70.0, true],
 	["ALT", Scancodes.LEFT_SHIFT, Vector2(1, 1), Vector2(-262, -222), 48.0, true],
 	["USE", Scancodes.TAB, Vector2(1, 1), Vector2(-85, -395), 48.0, false],
-	["NEXT", Scancodes.F, Vector2(1, 0), Vector2(-60, 170), 38.0, false],
-	["PREV", Scancodes.R, Vector2(1, 0), Vector2(-150, 170), 38.0, false],
+	["NEXT", Scancodes.R, Vector2(1, 0), Vector2(-60, 170), 38.0, false],
+	["PREV", Scancodes.F, Vector2(1, 0), Vector2(-150, 170), 38.0, false],
 	["MAP", Scancodes.M, Vector2(1, 0), Vector2(-60, 60), 38.0, false],
 	["MENU", Scancodes.ESCAPE, Vector2(0, 0), Vector2(60, 60), 38.0, false],
 ]
@@ -44,7 +44,6 @@ var _stick_origin := Vector2.ZERO
 var _stick_at := Vector2.ZERO
 var _look_finger := -1
 var _look_rest := Vector2.ZERO
-var _swimming := false
 
 
 func _ready() -> void:
@@ -89,7 +88,13 @@ func _input(event: InputEvent) -> void:
 
 
 func _center(button: Array) -> Vector2:
-	return button[2] * size + button[3]
+	return button[2] * size + button[3] - Vector2(0, button[2].y * _bar_height())
+
+
+## The game's view is at least 1.6 times as wide as it is high. On squarer
+## screens that leaves bars, and its panels sit higher by this much.
+func _bar_height() -> float:
+	return maxf(size.y - size.x / 1.6, 0.0) * 0.5
 
 
 func _press(finger: int, at: Vector2) -> void:
@@ -154,11 +159,6 @@ func _update_stick() -> void:
 	# at full speed, as holding both keys does.
 	var longest := maxf(absf(pull.x), absf(pull.y))
 	engine.set_stick(pull / longest * strength if strength > 0.0 else Vector2.ZERO)
-	# The engine only uses this key to swim up; the stick decides the pace.
-	var swimming := pull.length() > SWIM_THRESHOLD
-	if swimming != _swimming:
-		_swimming = swimming
-		engine.send_key(Scancodes.LEFT_CTRL, swimming)
 
 
 func _draw() -> void:
@@ -175,7 +175,7 @@ func _draw() -> void:
 		draw_string(font, at + Vector2(-width * 0.5, font_size * 0.35), button[0],
 				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.7, 1, 0.75, 0.9))
 	if _state == AlephOneEngine.STATE_PLAYING:
-		var origin := _stick_origin if _stick_finger >= 0 else Vector2(STICK_RADIUS + MARGIN * 2, size.y - STICK_REST_HEIGHT)
+		var origin := _stick_origin if _stick_finger >= 0 else Vector2(STICK_RADIUS + MARGIN * 2, size.y - STICK_REST_HEIGHT - _bar_height())
 		var knob := origin
 		if _stick_finger >= 0:
 			knob += (_stick_at - _stick_origin).limit_length(STICK_RADIUS)

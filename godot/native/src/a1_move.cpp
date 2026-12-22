@@ -19,6 +19,7 @@
 physics_constants *get_physics_constants_for_model(short physics_model, uint32 action_flags);
 
 namespace {
+constexpr float kSwimPull = 0.9f;
 constexpr uint32 kMoveFlags = _moving_forward | _moving_backward | _sidestepping_left | _sidestepping_right | _run_dont_walk;
 
 struct Velocity { float forward, side; };
@@ -69,7 +70,11 @@ uint32_t a1host_move(uint32_t flags) {
 		const uint32 side[] = { 0, _sidestepping_right, _sidestepping_left };
 		uint32 best = 0;
 		float best_error = INFINITY;
-		for (uint32 pace : { uint32(0), uint32(_run_dont_walk) }) // walking wins ties: running uses oxygen
+		// Under water the run flag means swim up, which takes a full push.
+		const bool under_water = now.flags & _HEAD_BELOW_MEDIA_BIT;
+		const uint32 slowest = under_water && pull >= kSwimPull ? _run_dont_walk : 0;
+		const uint32 fastest = under_water ? slowest : _run_dont_walk;
+		for (uint32 pace = slowest; pace <= fastest; pace += _run_dont_walk) // walking wins ties: running uses oxygen
 			for (uint32 f : forward)
 				for (uint32 s : side) {
 					const Velocity next = predict(v, pace | f | s);
