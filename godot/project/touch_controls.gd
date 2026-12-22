@@ -10,13 +10,19 @@ const STICK_DEAD_ZONE := 0.15
 const LOOK_SPEED := 1.1
 const MARGIN := 24.0
 const STICK_REST_HEIGHT := 330.0
+const STICK := "STICK"
+const EDIT_BUTTON := Rect2(24, -84, 230, 60) # from the bottom left
 
 var engine: AlephOneEngine
+var layout := ControlLayout.new()
+var editor: LayoutEditor
 var enabled := true:
 	set(value):
 		enabled = value
 		visible = value
 		_release_all()
+		if editor and not value:
+			editor.ask_cancel()
 
 ## Buttons: label, scancode, anchor in the window (0..1), offset, radius, look.
 ## Dragging a "look" button also aims, so one thumb can fire and turn.
@@ -49,9 +55,12 @@ var _look_rest := Vector2.ZERO
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
+	layout.load_saved()
 
 
 func _process(_delta: float) -> void:
+	if editor:
+		return
 	var state := engine.get_state() if engine.is_running() else AlephOneEngine.STATE_MENU
 	if state == _state:
 		return
@@ -74,7 +83,14 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not enabled or _state == AlephOneEngine.STATE_MENU:
+	if editor or not enabled:
+		return
+	if _state == AlephOneEngine.STATE_MENU:
+		# Touches arrive here as mouse clicks too, which is what the game uses.
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and _edit_button().has_point(event.position):
+			get_viewport().set_input_as_handled()
+			if not event.pressed:
+				open_editor()
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -87,8 +103,89 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+func _edit_button() -> Rect2:
+	return Rect2(EDIT_BUTTON.position + Vector2(0, size.y), EDIT_BUTTON.size)
+
+
+## Opens the screen for moving the controls. The game sleeps until it closes.
+func open_editor() -> void:
+	_release_all()
+	engine.suspend()
+	_buttons = PLAY_BUTTONS
+	editor = LayoutEditor.new()
+	editor.controls = self
+	editor.closed.connect(_close_editor)
+	add_child(editor)
+	queue_redraw()
+
+
+func _close_editor() -> void:
+	editor.queue_free()
+	editor = null
+	engine.resume()
+	_buttons = []
+	_state = -1 # set everything up again for whatever the game is doing now
+	queue_redraw()
+
+
+func control_names() -> Array:
+	return PLAY_BUTTONS.map(func(button: Array) -> String: return button[0]) + [STICK]
+
+
+func place_of(id: String) -> Vector2:
+	if id == STICK:
+		return _stick_rest()
+	for button in PLAY_BUTTONS:
+		if button[0] == id:
+			return _center(button)
+	return Vector2.ZERO
+
+
+func radius_of(id: String) -> float:
+	if id == STICK:
+		return STICK_RADIUS * layout.scale_of(STICK)
+	for button in PLAY_BUTTONS:
+		if button[0] == id:
+			return _radius(button)
+	return 0.0
+
+
+## The control under a point, or "". Buttons win over the stick, which is larger.
+func control_at(at: Vector2) -> String:
+	var index := _button_at(at)
+	if index >= 0:
+		return _buttons[index][0]
+	return STICK if at.distance_to(_stick_rest()) <= radius_of(STICK) else ""
+
+
+## The nearest button that reaches this point, or -1.
+func _button_at(at: Vector2) -> int:
+	var found := -1
+	var nearest := 1.15 # a little beyond the edge still counts
+	for i in _buttons.size():
+		var reach := at.distance_to(_center(_buttons[i])) / _radius(_buttons[i])
+		if reach <= nearest:
+			nearest = reach
+			found = i
+	return found
+
+
+func _is_custom(button: Array) -> bool:
+	return button in PLAY_BUTTONS # terminals have their own fixed buttons
+
+
+func _radius(button: Array) -> float:
+	return button[4] * (layout.scale_of(button[0]) if _is_custom(button) else 1.0)
+
+
 func _center(button: Array) -> Vector2:
-	return button[2] * size + button[3] - Vector2(0, button[2].y * _bar_height())
+	var at: Vector2 = button[2] * size + button[3] - Vector2(0, button[2].y * _bar_height())
+	return layout.place(button[0], at, size) if _is_custom(button) else at
+
+
+func _stick_rest() -> Vector2:
+	var at := Vector2(STICK_RADIUS + MARGIN * 2, size.y - STICK_REST_HEIGHT - _bar_height())
+	return layout.place(STICK, at, size)
 
 
 ## The game's view is at least 1.6 times as wide as it is high. On squarer
@@ -98,15 +195,16 @@ func _bar_height() -> float:
 
 
 func _press(finger: int, at: Vector2) -> void:
-	for i in _buttons.size():
-		if at.distance_to(_center(_buttons[i])) <= _buttons[i][4] * 1.15:
-			_held[finger] = i
-			engine.send_key(_buttons[i][1], true)
-			queue_redraw()
-			return
+	var index := _button_at(at)
+	if index >= 0:
+		_held[finger] = index
+		engine.send_key(_buttons[index][1], true)
+		queue_redraw()
+		return
 	if _state != AlephOneEngine.STATE_PLAYING:
 		return
-	if at.x < size.x * 0.5:
+	# The stick works anywhere on its own half of the screen; the other half looks.
+	if (at.x < size.x * 0.5) == (_stick_rest().x < size.x * 0.5):
 		if _stick_finger < 0:
 			_stick_finger = finger
 			_stick_origin = at
@@ -153,7 +251,7 @@ func _release_all() -> void:
 func _update_stick() -> void:
 	var pull := Vector2.ZERO
 	if _stick_finger >= 0:
-		pull = (_stick_at - _stick_origin) / STICK_RADIUS
+		pull = (_stick_at - _stick_origin) / radius_of(STICK)
 	var strength := clampf(inverse_lerp(STICK_DEAD_ZONE, 1.0, pull.length()), 0.0, 1.0)
 	# Stretch the circle to a square, so a full diagonal push runs and sidesteps
 	# at full speed, as holding both keys does.
@@ -162,23 +260,32 @@ func _update_stick() -> void:
 
 
 func _draw() -> void:
+	if editor:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.75))
 	var font := get_theme_default_font()
 	for i in _buttons.size():
 		var button: Array = _buttons[i]
 		var at := _center(button)
-		var radius: float = button[4]
-		var held := i in _held.values()
+		var radius := _radius(button)
+		var held: bool = i in _held.values() or (editor != null and editor.selected == button[0])
 		draw_circle(at, radius, Color(0.1, 0.5, 0.2, 0.55) if held else Color(0, 0, 0, 0.35))
 		draw_arc(at, radius, 0, TAU, 48, Color(0.4, 1, 0.5, 0.6), 2.5, true)
 		var font_size := int(radius * 0.42)
 		var width := font.get_string_size(button[0], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		draw_string(font, at + Vector2(-width * 0.5, font_size * 0.35), button[0],
 				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.7, 1, 0.75, 0.9))
-	if _state == AlephOneEngine.STATE_PLAYING:
-		var origin := _stick_origin if _stick_finger >= 0 else Vector2(STICK_RADIUS + MARGIN * 2, size.y - STICK_REST_HEIGHT - _bar_height())
+	if _state == AlephOneEngine.STATE_MENU and not editor:
+		var edit := _edit_button()
+		draw_rect(edit, Color(0, 0, 0, 0.6))
+		draw_rect(edit, Color(0.4, 1, 0.5, 0.6), false, 2.0)
+		draw_string(font, edit.position + Vector2(0, 38), "MOVE BUTTONS", HORIZONTAL_ALIGNMENT_CENTER, edit.size.x, 22, Color(0.7, 1, 0.75, 0.9))
+	if _state == AlephOneEngine.STATE_PLAYING or editor:
+		var stick_radius := radius_of(STICK)
+		var origin := _stick_origin if _stick_finger >= 0 else _stick_rest()
 		var knob := origin
 		if _stick_finger >= 0:
-			knob += (_stick_at - _stick_origin).limit_length(STICK_RADIUS)
-		draw_circle(origin, STICK_RADIUS, Color(0, 0, 0, 0.25))
-		draw_arc(origin, STICK_RADIUS, 0, TAU, 48, Color(0.4, 1, 0.5, 0.5), 2.5, true)
-		draw_circle(knob, 38, Color(0.4, 1, 0.5, 0.45))
+			knob += (_stick_at - _stick_origin).limit_length(stick_radius)
+		var chosen := editor != null and editor.selected == STICK
+		draw_circle(origin, stick_radius, Color(0.1, 0.5, 0.2, 0.55) if chosen else Color(0, 0, 0, 0.25))
+		draw_arc(origin, stick_radius, 0, TAU, 48, Color(0.4, 1, 0.5, 0.5), 2.5, true)
+		draw_circle(knob, stick_radius * 0.4, Color(0.4, 1, 0.5, 0.45))

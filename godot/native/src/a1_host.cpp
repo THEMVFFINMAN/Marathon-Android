@@ -139,6 +139,10 @@ void join() {
 	if (g_running) {
 		// Unloading this library under a live thread would crash.
 		std::fprintf(stderr, "The engine did not stop in time\n");
+#ifdef _WIN32
+		// _Exit would still unload libraries, which crashes for the same reason.
+		TerminateProcess(GetCurrentProcess(), static_cast<UINT>(g_exit_code.load()));
+#endif
 		std::_Exit(g_exit_code);
 	}
 	g_thread.join();

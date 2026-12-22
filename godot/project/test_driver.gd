@@ -1,10 +1,13 @@
 extends Node
 ## Runs timed steps against the engine, for automated checks. Used with
 ##   --steps="6 shot C:/x/title.png;7 tap 40;9 down 26;11 up 26;12 quit"
-## Each step is: <seconds> <command> [arguments]
+## Each step is: <seconds since the first frame> <command> [arguments]
 ##   shot <png>     save the engine's frame     window <png>  save the whole window
 ##   tap|down|up <SDL scancode>                 click <x> <y> in engine pixels
 ##   touch|drag|release <finger> <x> <y> in window pixels
+##   press <x> <y> <x2> <y2> hold, drag to the second point and let go, as a mouse
+##   button <text>  press the layout editor's button with this text
+##   controls       print where the touch controls are and what the editor shows
 ##   speed          print the player's speed over the last half second
 ##   suspend|resume                             as when the app is backgrounded
 ##   move <dx> <dy> relative mouse motion       quit
@@ -19,11 +22,17 @@ var _last_drag := {}
 var _speeds: Array[Vector2] = []
 
 
+func _ready() -> void:
+	print("Driver: %s, view %s" % [DisplayServer.get_name(), get_viewport().get_visible_rect().size])
+
+
 func count_frame() -> void:
 	_serial_frames += 1
 
 
 func _process(delta: float) -> void:
+	if _serial_frames == 0:
+		return # still starting, which takes longer on a busy machine
 	_time += delta
 	_speeds.append(engine.get_player_velocity())
 	if _speeds.size() > 30:
@@ -77,14 +86,40 @@ func _run(parts: PackedStringArray) -> void:
 			touch.position = Vector2(float(parts[3]), float(parts[4]))
 			touch.pressed = parts[1] == "touch"
 			_last_drag[touch.index] = touch.position
-			Input.parse_input_event(touch)
+			_send(touch)
 		"drag":
 			var drag := InputEventScreenDrag.new()
 			drag.index = int(parts[2])
 			drag.position = Vector2(float(parts[3]), float(parts[4]))
 			drag.relative = drag.position - _last_drag.get(drag.index, drag.position)
 			_last_drag[drag.index] = drag.position
-			Input.parse_input_event(drag)
+			_send(drag)
+		"press":
+			var from := Vector2(float(parts[2]), float(parts[3]))
+			var to := Vector2(float(parts[4]), float(parts[5])) if parts.size() > 5 else from
+			_mouse(from, true)
+			if to != from:
+				var motion := InputEventMouseMotion.new()
+				motion.position = to
+				motion.global_position = to
+				motion.relative = to - from
+				motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+				_send(motion)
+			_mouse(to, false)
+		"button":
+			var found := false
+			for button: Button in get_parent()._touch.find_children("*", "Button", true, false):
+				if button.text == parts[2] and button.is_visible_in_tree() and not found:
+					found = true
+					var spot := button.get_global_rect().get_center()
+					if not get_viewport().get_visible_rect().has_point(spot):
+						printerr("ERROR: %s is off the screen at %s" % [button.text, spot])
+					_mouse(spot, true)
+					_mouse(spot, false)
+			if not found:
+				printerr("ERROR: no button ", parts[2])
+		"controls":
+			_print_controls(get_parent()._touch)
 		"speed":
 			var low := _speeds[0]
 			var high := _speeds[0]
@@ -100,3 +135,34 @@ func _run(parts: PackedStringArray) -> void:
 			engine.resume()
 		"quit":
 			get_tree().quit()
+
+
+## Headless runs have no window to deliver input, so hand it to the viewport.
+func _send(event: InputEvent) -> void:
+	if DisplayServer.get_name() == "headless":
+		get_viewport().push_input(event, true)
+	else:
+		Input.parse_input_event(event)
+
+
+func _mouse(at: Vector2, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = at
+	event.global_position = at
+	event.pressed = pressed
+	_send(event)
+
+
+func _print_controls(touch: TouchControls) -> void:
+	var text := "CONTROLS editing=%s" % (touch.editor != null)
+	for id in touch.control_names():
+		text += " | %s %.0v r%.0f" % [id, touch.place_of(id), touch.radius_of(id)]
+	print(text)
+	if touch.editor:
+		for button in touch.editor.find_children("*", "Button", true, false):
+			if button.is_visible_in_tree():
+				print("  EDITOR %s at %.0v size %.0v" % [button.text, button.get_global_rect().get_center(), button.size])
+		for label in touch.editor.find_children("*", "Label", true, false):
+			if label.is_visible_in_tree():
+				print("  TEXT ", label.text)

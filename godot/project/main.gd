@@ -6,6 +6,7 @@ extends Control
 ##   --engine-data=<dir> Aleph One's data directory
 ##   --user=<dir>        keep saves and settings there, for tests
 ##   --engine-args=<..>  passed to the engine, separated by spaces
+##   --view=<w>x<h>      screen size to pretend in headless runs
 ##   --touch             show the touch controls without a touch screen
 ##                       (Ctrl+T switches them while running; the mouse is a finger)
 ##   --steps=<steps>     scripted input and screenshots, see test_driver.gd
@@ -25,6 +26,11 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		var parts := arg.trim_prefix("--").split("=", true, 1)
 		_options[parts[0]] = parts[1] if parts.size() > 1 else ""
+
+	if DisplayServer.get_name() == "headless":
+		var view := String(_options.get("view", "1280x720")).split("x")
+		get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
+		get_window().content_scale_size = Vector2i(int(view[0]), int(view[1]))
 
 	var background := ColorRect.new()
 	background.color = Color.BLACK
@@ -49,6 +55,8 @@ func _ready() -> void:
 
 	_touch = TouchControls.new()
 	_touch.engine = _engine
+	if _options.has("user"):
+		_touch.layout.path = String(_options["user"]).path_join("controls.cfg")
 	add_child(_touch)
 	_use_touch(_options.has("touch") or OS.has_feature("mobile"))
 
@@ -85,6 +93,8 @@ func _start(scenario: String) -> void:
 ## height is limited to keep the frame rate up.
 func _display_size() -> Vector2i:
 	var window := Vector2(get_window().size)
+	if DisplayServer.get_name() == "headless":
+		window = get_viewport_rect().size
 	var height := clampf(window.y, 480.0, 720.0 if OS.has_feature("mobile") else 1080.0)
 	var width := maxf(height * window.x / maxf(window.y, 1.0), 640.0)
 	return Vector2i(int(width) & ~3, int(height) & ~1)
@@ -172,8 +182,12 @@ func _notification(what: int) -> void:
 		NOTIFICATION_APPLICATION_PAUSED:
 			_engine.suspend()
 		NOTIFICATION_APPLICATION_RESUMED:
-			_engine.resume()
+			if not _touch.editor:
+				_engine.resume()
 		NOTIFICATION_WM_GO_BACK_REQUEST:
+			if _touch.editor:
+				_touch.editor.ask_cancel()
+				return
 			_engine.send_key(Scancodes.ESCAPE, true)
 			await get_tree().create_timer(0.1).timeout
 			_engine.send_key(Scancodes.ESCAPE, false)
@@ -196,6 +210,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch and event.device != InputEvent.DEVICE_ID_EMULATION and not _touch.enabled:
 		_use_touch(true)
+	if _touch.editor:
+		return
 	if event is InputEventMouse and _touch.enabled and _engine.get_state() != AlephOneEngine.STATE_MENU:
 		return # the mouse is standing in for a finger
 	if event is InputEventKey:
