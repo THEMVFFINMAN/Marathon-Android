@@ -5,6 +5,7 @@ extends Node
 ##   shot <png>     save the engine's frame     window <png>  save the whole window
 ##   tap|down|up <SDL scancode>                 click <x> <y> in engine pixels
 ##   touch|drag|release <finger> <x> <y> in window pixels
+##   speed          print the player's speed over the last half second
 ##   suspend|resume                             as when the app is backgrounded
 ##   move <dx> <dy> relative mouse motion       quit
 
@@ -15,6 +16,7 @@ var _frames := 0
 var _serial_frames := 0
 var _peak := -200.0
 var _last_drag := {}
+var _speeds: Array[Vector2] = []
 
 
 func count_frame() -> void:
@@ -23,6 +25,9 @@ func count_frame() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	_speeds.append(engine.get_player_velocity())
+	if _speeds.size() > 30:
+		_speeds.pop_front()
 	_frames += 1
 	_peak = maxf(_peak, AudioServer.get_bus_peak_volume_left_db(0, 0))
 	while not steps.is_empty():
@@ -80,6 +85,15 @@ func _run(parts: PackedStringArray) -> void:
 			drag.relative = drag.position - _last_drag.get(drag.index, drag.position)
 			_last_drag[drag.index] = drag.position
 			Input.parse_input_event(drag)
+		"speed":
+			var low := _speeds[0]
+			var high := _speeds[0]
+			var total := Vector2.ZERO
+			for speed in _speeds:
+				low = low.min(speed)
+				high = high.max(speed)
+				total += speed
+			print("SPEED average %.4v lowest %.4v highest %.4v, mouse mode %d" % [total / _speeds.size(), low, high, Input.mouse_mode])
 		"suspend":
 			engine.suspend()
 		"resume":

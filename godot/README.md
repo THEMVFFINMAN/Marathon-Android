@@ -17,6 +17,8 @@ starting the project in the editor, too. Without it the app asks for the files.
 ## Status
 
 - Windows: playable with keyboard and mouse
+  (Ctrl+T switches to the touch controls, with the mouse as a finger)
+- Widescreen at 60 frames a second, with an analog touch stick
 - Android (arm64, Android 9 or newer): playable with touch controls in an
   emulator; not yet tested on a phone. No gamepad support yet.
 

@@ -29,6 +29,7 @@
 #include "cseries.h"
 #ifdef A1_GODOT
 #include "a1_host.h"
+#include "a1_display.h"
 #endif
 
 #include <math.h>
@@ -219,6 +220,9 @@ void Screen::Initialize(screen_mode_data* mode)
 		SDL_DisplayMode desktop;
 		if (SDL_GetDesktopDisplayMode(0, &desktop) == 0)
 		{
+#ifdef A1_GODOT
+			a1host::display_size(desktop.w, desktop.h);
+#endif
 			if (desktop.w >= 640 && desktop.h >= 480)
 			{
 				m_modes.push_back(std::pair<int, int>(desktop.w, desktop.h));

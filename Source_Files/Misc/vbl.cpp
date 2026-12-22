@@ -1372,6 +1372,9 @@ uint32 parse_keymap(void)
       }
 		
       
+#ifdef A1_GODOT
+      flags = a1host_move(flags);
+#endif
       if (player_in_terminal_mode(local_player_index))
 	flags = build_terminal_action_flags((char *)key_map);
     } // if(get_keyboard_controller_status())

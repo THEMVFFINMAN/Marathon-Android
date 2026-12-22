@@ -27,6 +27,10 @@ void mouse_motion(int x, int y, int dx, int dy);
 void mouse_button(int button, bool pressed, int x, int y);
 void mouse_wheel(int dy);
 void release_all_input();
+// Analog movement: -1..1 of full running speed, forward and to the right.
+struct Stick { float forward, side; };
+void set_stick(Stick stick);
+Stick velocity(); // the player's, in world units a tick
 // A web page the engine wants opened, or an empty string.
 std::string take_url();
 
@@ -52,8 +56,13 @@ const Paths &paths();
 void present(const void *pixels, int w, int h, int pitch, uint32_t sdl_format);
 void merge_keys(uint8_t *key_map, size_t count);
 uint32_t mouse_buttons();
+Stick stick();
+void report_velocity(float forward, float side);
 
 } // namespace a1host
+
+// Implemented in a1_move.cpp. Adds the stick to a tick's action flags.
+uint32_t a1host_move(uint32_t action_flags);
 
 // Implemented in OpenALManager.cpp. Output is interleaved stereo float.
 bool a1host_mix_audio(float *out, int frames);

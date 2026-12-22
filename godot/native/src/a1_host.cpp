@@ -1,5 +1,12 @@
 // Licensed under the GNU GPL v3 or later; see COPYING.
 #include "a1_host.h"
+#include "a1_display.h"
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <timeapi.h>
+#endif
 
 #include <SDL2/SDL.h>
 #include <atomic>
@@ -25,11 +32,14 @@ std::mutex g_frame_mutex;
 std::vector<uint8_t> g_frame;
 int g_w = 0, g_h = 0;
 uint64_t g_serial = 0;
+std::atomic<int> g_display_w{ 0 }, g_display_h{ 0 };
 
 std::atomic<uint8_t> g_keys[SDL_NUM_SCANCODES];
 // Pressed since the engine last looked, so that a quick tap is not missed.
 std::atomic<uint8_t> g_tapped[SDL_NUM_SCANCODES];
 std::atomic<uint32_t> g_buttons{ 0 };
+std::atomic<Stick> g_stick{ Stick{ 0, 0 } };
+std::atomic<Stick> g_velocity{ Stick{ 0, 0 } };
 
 std::vector<void (*)()> g_exit_handlers; // engine thread only
 std::mutex g_url_mutex;
@@ -63,6 +73,11 @@ bool start(const Paths &p, const std::vector<std::string> &extra) {
 	g_paths = p;
 	g_running = true;
 	g_thread = std::thread([extra]() {
+#ifdef _WIN32
+		// The engine paces frames with 1 ms sleeps, which Windows would otherwise
+		// stretch to about 15 ms.
+		timeBeginPeriod(1);
+#endif
 		SDL_SetMainReady();
 		SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 		SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
@@ -88,6 +103,18 @@ bool start(const Paths &p, const std::vector<std::string> &extra) {
 		}
 		g_running = false;
 	});
+	return true;
+}
+
+void set_display_size(int w, int h) {
+	g_display_w = w;
+	g_display_h = h;
+}
+
+bool display_size(int &w, int &h) {
+	if (g_display_w <= 0 || g_display_h <= 0) return false;
+	w = g_display_w;
+	h = g_display_h;
 	return true;
 }
 
@@ -201,7 +228,13 @@ void release_all_input() {
 	for (int i = 1; i < SDL_NUM_SCANCODES; ++i)
 		if (g_keys[i]) key(i, false);
 	g_buttons = 0;
+	g_stick = Stick{ 0, 0 };
 }
+
+void set_stick(Stick stick) { g_stick = stick; }
+Stick stick() { return g_stick; }
+void report_velocity(float forward, float side) { g_velocity = Stick{ forward, side }; }
+Stick velocity() { return g_velocity; }
 
 void engine_exit(int code) { throw Exit{ code }; }
 

@@ -4,7 +4,10 @@ extends Control
 ## Development options, after "--" on the command line:
 ##   --scenario=<dir>    game data directory
 ##   --engine-data=<dir> Aleph One's data directory
+##   --user=<dir>        keep saves and settings there, for tests
+##   --engine-args=<..>  passed to the engine, separated by spaces
 ##   --touch             show the touch controls without a touch screen
+##                       (Ctrl+T switches them while running; the mouse is a finger)
 ##   --steps=<steps>     scripted input and screenshots, see test_driver.gd
 
 var _engine: AlephOneEngine
@@ -44,10 +47,10 @@ func _ready() -> void:
 	_engine = AlephOneEngine.new()
 	add_child(_engine)
 
-	if _options.has("touch") or DisplayServer.is_touchscreen_available():
-		_touch = TouchControls.new()
-		_touch.engine = _engine
-		add_child(_touch)
+	_touch = TouchControls.new()
+	_touch.engine = _engine
+	add_child(_touch)
+	_use_touch(_options.has("touch") or OS.has_feature("mobile"))
 
 	_setup = DataSetup.new()
 	_setup.scenario_ready.connect(_start)
@@ -58,10 +61,13 @@ func _ready() -> void:
 
 func _start(scenario: String) -> void:
 	_message.text = ""
-	var user := ProjectSettings.globalize_path("user://aleph_one")
+	var user := String(_options.get("user", ProjectSettings.globalize_path("user://aleph_one")))
 	DirAccess.make_dir_recursive_absolute(user)
+	_apply_display_defaults(user, scenario)
+	_engine.set_display_size(_display_size())
 	var data: String = _options.get("engine-data", _setup.engine_data_dir())
-	_started = _engine.start(data.simplify_path(), scenario, user)
+	_started = _engine.start(data.simplify_path(), scenario, user,
+			String(_options.get("engine-args", "")).split(" ", false))
 
 	var player := AudioStreamPlayer.new()
 	player.stream = AlephOneAudioStream.new()
@@ -75,6 +81,37 @@ func _start(scenario: String) -> void:
 		add_child(_driver)
 
 
+## The picture takes the window's shape. The engine draws in software, so its
+## height is limited to keep the frame rate up.
+func _display_size() -> Vector2i:
+	var window := Vector2(get_window().size)
+	var height := clampf(window.y, 480.0, 720.0 if OS.has_feature("mobile") else 1080.0)
+	var width := maxf(height * window.x / maxf(window.y, 1.0), 640.0)
+	return Vector2i(int(width) & ~3, int(height) & ~1)
+
+
+## Marathon's own defaults are a 4:3 view inside a frame, at 30 frames a second.
+## Start with its widescreen HUD at 60 instead. This is done once, so either can
+## be changed back in Preferences.
+func _apply_display_defaults(user: String, scenario: String) -> void:
+	var done := user.path_join("widescreen_applied")
+	var saved := user.path_join("Marathon Preferences")
+	if FileAccess.file_exists(done):
+		return
+	var source := saved
+	if not FileAccess.file_exists(saved):
+		source = scenario.path_join("Scripts/Default Preferences.xml")
+	var text := FileAccess.get_file_as_string(source)
+	if text.is_empty():
+		return
+	text = RegEx.create_from_string("\\s*<disable_plugin path=\"[^\"]*Enhanced HUD\"\\s*/>").sub(text, "", true)
+	text = RegEx.create_from_string("(<graphics\\b[^>]*?)\\s+fps_target=\"[^\"]*\"").sub(text, "$1")
+	text = text.replace("<graphics ", "<graphics fps_target=\"60\" ")
+	var out := FileAccess.open(saved, FileAccess.WRITE)
+	if out and out.store_string(text):
+		FileAccess.open(done, FileAccess.WRITE)
+
+
 func _process(_delta: float) -> void:
 	if not _started:
 		return
@@ -86,6 +123,7 @@ func _process(_delta: float) -> void:
 	if url:
 		OS.shell_open(url)
 	_update_keyboard()
+	_update_mouse()
 	var alert := _engine.take_alert()
 	if alert:
 		_message.text = alert
@@ -95,6 +133,22 @@ func _process(_delta: float) -> void:
 		_started = false
 		if _message.text.is_empty():
 			get_tree().quit(_engine.get_exit_code())
+
+
+## Desktop starts with keyboard and mouse, and changes over at the first touch.
+func _use_touch(on: bool) -> void:
+	_touch.enabled = on
+	Input.emulate_touch_from_mouse = on and not OS.has_feature("mobile")
+
+
+## Holds the mouse while playing, so that looking around never hits a screen edge.
+func _update_mouse() -> void:
+	if OS.has_feature("mobile"):
+		return
+	var hold := _engine.get_state() == AlephOneEngine.STATE_PLAYING and not _touch.enabled and get_window().has_focus()
+	var mode := Input.MOUSE_MODE_CAPTURED if hold else Input.MOUSE_MODE_VISIBLE
+	if Input.mouse_mode != mode:
+		Input.mouse_mode = mode
 
 
 ## Shows the on-screen keyboard while the engine edits a text field.
@@ -137,6 +191,13 @@ func _to_engine(at: Vector2) -> Vector2i:
 func _input(event: InputEvent) -> void:
 	if not _started:
 		return
+	if event is InputEventKey and event.pressed and not event.echo and event.ctrl_pressed and event.physical_keycode == KEY_T:
+		_use_touch(not _touch.enabled)
+		return
+	if event is InputEventScreenTouch and event.device != InputEvent.DEVICE_ID_EMULATION and not _touch.enabled:
+		_use_touch(true)
+	if event is InputEventMouse and _touch.enabled and _engine.get_state() != AlephOneEngine.STATE_MENU:
+		return # the mouse is standing in for a finger
 	if event is InputEventKey:
 		var code := Scancodes.from_event(event)
 		if code:
@@ -144,7 +205,7 @@ func _input(event: InputEvent) -> void:
 		if event.pressed and event.unicode >= 32:
 			_engine.send_text(String.chr(event.unicode))
 	elif event is InputEventMouseMotion:
-		_engine.send_mouse_motion(_to_engine(event.position), Vector2i(event.relative))
+		_engine.send_mouse_motion(_to_engine(event.position), Vector2i(event.screen_relative))
 	elif event is InputEventMouseButton:
 		var at := _to_engine(event.position)
 		match event.button_index:

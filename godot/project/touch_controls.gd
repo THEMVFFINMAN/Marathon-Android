@@ -1,22 +1,30 @@
 class_name TouchControls
 extends Control
 ## On-screen controls: a floating stick on the left, drag to look on the right,
-## and buttons. Hidden in menus, where a touch acts as a mouse click.
+## and buttons. Hidden in menus, where a touch acts as a mouse click. The stick
+## sets a speed: a light push walks slowly and a full push runs.
 
 const STICK_RADIUS := 95.0
-const STICK_DEAD_ZONE := 0.25
-const RUN_THRESHOLD := 0.9
-const LOOK_SPEED := 2.0
+const STICK_DEAD_ZONE := 0.15
+const SWIM_THRESHOLD := 0.9
+const LOOK_SPEED := 1.1
 const MARGIN := 24.0
+const STICK_REST_HEIGHT := 330.0
 
 var engine: AlephOneEngine
+var enabled := true:
+	set(value):
+		enabled = value
+		visible = value
+		_release_all()
 
 ## Buttons: label, scancode, anchor in the window (0..1), offset, radius, look.
 ## Dragging a "look" button also aims, so one thumb can fire and turn.
+## The bottom corners are left clear for the game's own radar and weapon panels.
 const PLAY_BUTTONS := [
-	["FIRE", Scancodes.SPACE, Vector2(1, 1), Vector2(-105, -150), 70.0, true],
-	["ALT", Scancodes.LEFT_SHIFT, Vector2(1, 1), Vector2(-245, -80), 48.0, true],
-	["USE", Scancodes.TAB, Vector2(1, 1), Vector2(-75, -290), 48.0, false],
+	["FIRE", Scancodes.SPACE, Vector2(1, 1), Vector2(-115, -255), 70.0, true],
+	["ALT", Scancodes.LEFT_SHIFT, Vector2(1, 1), Vector2(-262, -222), 48.0, true],
+	["USE", Scancodes.TAB, Vector2(1, 1), Vector2(-85, -395), 48.0, false],
 	["NEXT", Scancodes.F, Vector2(1, 0), Vector2(-60, 170), 38.0, false],
 	["PREV", Scancodes.R, Vector2(1, 0), Vector2(-150, 170), 38.0, false],
 	["MAP", Scancodes.M, Vector2(1, 0), Vector2(-60, 60), 38.0, false],
@@ -36,7 +44,7 @@ var _stick_origin := Vector2.ZERO
 var _stick_at := Vector2.ZERO
 var _look_finger := -1
 var _look_rest := Vector2.ZERO
-var _keys := {} # scancodes held by the stick
+var _swimming := false
 
 
 func _ready() -> void:
@@ -67,7 +75,7 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _state == AlephOneEngine.STATE_MENU:
+	if not enabled or _state == AlephOneEngine.STATE_MENU:
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -122,7 +130,7 @@ func _release(finger: int) -> void:
 		_held.erase(finger)
 	if finger == _stick_finger:
 		_stick_finger = -1
-		_set_stick_keys([])
+		_update_stick()
 	if finger == _look_finger:
 		_look_finger = -1
 	queue_redraw()
@@ -133,31 +141,24 @@ func _release_all() -> void:
 		_release(finger)
 	_stick_finger = -1
 	_look_finger = -1
-	_set_stick_keys([])
+	if engine:
+		_update_stick()
 
 
 func _update_stick() -> void:
-	var pull := (_stick_at - _stick_origin) / STICK_RADIUS
-	var keys := []
-	if pull.length() > STICK_DEAD_ZONE:
-		var way := pull.normalized()
-		if way.y < -0.38: keys.append(Scancodes.W)
-		if way.y > 0.38: keys.append(Scancodes.S)
-		if way.x < -0.38: keys.append(Scancodes.A)
-		if way.x > 0.38: keys.append(Scancodes.D)
-		if pull.length() > RUN_THRESHOLD: keys.append(Scancodes.LEFT_CTRL)
-	_set_stick_keys(keys)
-
-
-func _set_stick_keys(keys: Array) -> void:
-	for key in _keys.keys():
-		if key not in keys:
-			engine.send_key(key, false)
-			_keys.erase(key)
-	for key in keys:
-		if not _keys.has(key):
-			engine.send_key(key, true)
-			_keys[key] = true
+	var pull := Vector2.ZERO
+	if _stick_finger >= 0:
+		pull = (_stick_at - _stick_origin) / STICK_RADIUS
+	var strength := clampf(inverse_lerp(STICK_DEAD_ZONE, 1.0, pull.length()), 0.0, 1.0)
+	# Stretch the circle to a square, so a full diagonal push runs and sidesteps
+	# at full speed, as holding both keys does.
+	var longest := maxf(absf(pull.x), absf(pull.y))
+	engine.set_stick(pull / longest * strength if strength > 0.0 else Vector2.ZERO)
+	# The engine only uses this key to swim up; the stick decides the pace.
+	var swimming := pull.length() > SWIM_THRESHOLD
+	if swimming != _swimming:
+		_swimming = swimming
+		engine.send_key(Scancodes.LEFT_CTRL, swimming)
 
 
 func _draw() -> void:
@@ -174,7 +175,7 @@ func _draw() -> void:
 		draw_string(font, at + Vector2(-width * 0.5, font_size * 0.35), button[0],
 				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.7, 1, 0.75, 0.9))
 	if _state == AlephOneEngine.STATE_PLAYING:
-		var origin := _stick_origin if _stick_finger >= 0 else Vector2(STICK_RADIUS + MARGIN * 2, size.y - STICK_RADIUS - MARGIN * 2)
+		var origin := _stick_origin if _stick_finger >= 0 else Vector2(STICK_RADIUS + MARGIN * 2, size.y - STICK_REST_HEIGHT)
 		var knob := origin
 		if _stick_finger >= 0:
 			knob += (_stick_at - _stick_origin).limit_length(STICK_RADIUS)

@@ -28,6 +28,7 @@
 
 #include <chrono>
 #include <thread>
+#include <SDL2/SDL_timer.h>
 #include "Logging.h"
 
 static const auto epoch = std::chrono::steady_clock::now();
@@ -53,7 +54,11 @@ uint64_t machine_tick_count(void)
 
 void sleep_for_machine_ticks(uint32 ticks)
 {
+#if defined(A1_GODOT) && defined(_WIN32)
+	SDL_Delay(ticks*TIME_SKEW); // MinGW's sleep_for takes 16 ms at the least
+#else
 	std::this_thread::sleep_for(std::chrono::milliseconds(ticks*TIME_SKEW));
+#endif
 }
 
 /*

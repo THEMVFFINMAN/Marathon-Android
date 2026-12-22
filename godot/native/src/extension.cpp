@@ -1,6 +1,7 @@
 // Godot 4.8 GDExtension exposing the Aleph One engine.
 // Licensed under the GNU GPL v3 or later; see COPYING.
 #include "a1_host.h"
+#include "a1_display.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/classes/audio_frame.hpp>
@@ -30,6 +31,7 @@ public:
 protected:
 	static void _bind_methods() {
 		ClassDB::bind_method(D_METHOD("start", "engine_data", "scenario", "user_dir", "extra_args"), &AlephOneEngine::start, DEFVAL(PackedStringArray()));
+		ClassDB::bind_method(D_METHOD("set_display_size", "size"), &AlephOneEngine::set_display_size);
 		ClassDB::bind_method(D_METHOD("is_running"), &AlephOneEngine::is_running);
 		ClassDB::bind_method(D_METHOD("get_exit_code"), &AlephOneEngine::get_exit_code);
 		ClassDB::bind_method(D_METHOD("stop"), &AlephOneEngine::stop);
@@ -41,6 +43,8 @@ protected:
 		ClassDB::bind_method(D_METHOD("send_mouse_motion", "position", "relative"), &AlephOneEngine::send_mouse_motion);
 		ClassDB::bind_method(D_METHOD("send_mouse_button", "button", "pressed", "position"), &AlephOneEngine::send_mouse_button);
 		ClassDB::bind_method(D_METHOD("send_mouse_wheel", "delta"), &AlephOneEngine::send_mouse_wheel);
+		ClassDB::bind_method(D_METHOD("set_stick", "pull"), &AlephOneEngine::set_stick);
+		ClassDB::bind_method(D_METHOD("get_player_velocity"), &AlephOneEngine::get_player_velocity);
 		ClassDB::bind_method(D_METHOD("get_state"), &AlephOneEngine::get_state);
 		ClassDB::bind_method(D_METHOD("is_editing_text"), &AlephOneEngine::is_editing_text);
 		ClassDB::bind_method(D_METHOD("take_alert"), &AlephOneEngine::take_alert);
@@ -59,6 +63,7 @@ public:
 		for (int i = 0; i < extra.size(); ++i) args.push_back(utf8(extra[i]));
 		return a1host::start({ utf8(data), utf8(scenario), utf8(user) }, args);
 	}
+	void set_display_size(Vector2i size) { a1host::set_display_size(size.x, size.y); }
 	bool is_running() const { return a1host::running(); }
 	int get_exit_code() const { return a1host::exit_code(); }
 	void stop() {
@@ -87,6 +92,15 @@ public:
 	void send_mouse_motion(Vector2i p, Vector2i r) { a1host::mouse_motion(p.x, p.y, r.x, r.y); }
 	void send_mouse_button(int b, bool pressed, Vector2i p) { a1host::mouse_button(b, pressed, p.x, p.y); }
 	void send_mouse_wheel(int d) { a1host::mouse_wheel(d); }
+	// x is right and y is down, as on screen; length 1 is running speed.
+	void set_stick(Vector2 pull) {
+		pull = pull.clamp(Vector2(-1, -1), Vector2(1, 1));
+		a1host::set_stick({ static_cast<float>(-pull.y), static_cast<float>(pull.x) });
+	}
+	Vector2 get_player_velocity() const {
+		const a1host::Stick v = a1host::velocity();
+		return Vector2(v.side, -v.forward);
+	}
 	int get_state() const { return static_cast<int>(a1host::state()); }
 	bool is_editing_text() const { return a1host::text_input(); }
 	String take_alert() { return String::utf8(a1host::take_alert().c_str()); }
