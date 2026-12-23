@@ -6,30 +6,14 @@ extends Node
 signal taken_up # the first input from a controller
 signal put_down # it was unplugged
 
-const DEAD_ZONE := 0.2
 const TRIGGER_ON := 0.35
 const TURN_SPEED := 210.0 # degrees a second with the stick right over, at 100% look speed
 const TILT_SPEED := 120.0 # the same for up and down
 const REPEAT_AFTER := 0.4 # seconds until a held direction repeats in menus
 const REPEAT_EVERY := 0.1
-const RT := 100 # the triggers are axes; these stand for them among the buttons
-const LT := 101
+const RT := PadMap.RT
+const LT := PadMap.LT
 
-const PLAY_KEYS := {
-	RT: [Scancodes.SPACE],
-	LT: [Scancodes.LEFT_SHIFT],
-	JOY_BUTTON_RIGHT_SHOULDER: [Scancodes.SPACE, Scancodes.LEFT_SHIFT],
-	JOY_BUTTON_A: [Scancodes.TAB],
-	JOY_BUTTON_B: [Scancodes.R],
-	JOY_BUTTON_Y: [Scancodes.F],
-	JOY_BUTTON_DPAD_RIGHT: [Scancodes.R],
-	JOY_BUTTON_DPAD_LEFT: [Scancodes.F],
-	JOY_BUTTON_X: [Scancodes.M],
-	JOY_BUTTON_BACK: [Scancodes.M],
-	JOY_BUTTON_DPAD_UP: [Scancodes.EQUALS],
-	JOY_BUTTON_DPAD_DOWN: [Scancodes.MINUS],
-	JOY_BUTTON_START: [Scancodes.ESCAPE],
-}
 const TERMINAL_KEYS := {
 	RT: [Scancodes.SPACE],
 	JOY_BUTTON_A: [Scancodes.SPACE],
@@ -61,6 +45,12 @@ var engine: AlephOneEngine
 var touch: TouchControls
 var menus: GameMenus # null with the engine's own menus
 
+var map := PadMap.new() # what the buttons do while playing
+var catching: Callable # takes the next button pressed, to give it an action
+
+var _weapon_button := -1 # held to change weapon; decides when it is let go
+var _weapon_held := 0.0
+var _flicked := false # the stick has moved the picker's mark
 var _down := {} # button -> true
 var _held := {} # button -> the scancodes it is holding
 var _move := Vector2.ZERO
@@ -73,6 +63,7 @@ var _repeat_in := 0.0
 
 
 func _ready() -> void:
+	map.load_saved()
 	Input.joy_connection_changed.connect(func(_device: int, connected: bool) -> void:
 		if not connected and touch.pad_in_use and Input.get_connected_joypads().is_empty():
 			release()
@@ -89,6 +80,7 @@ func release() -> void:
 
 
 func _let_go() -> void:
+	_weapon_button = -1
 	for button: int in _held.keys():
 		_set_keys(button, false, {})
 	if _moving:
@@ -108,6 +100,8 @@ func _notification(what: int) -> void:
 func _input(event: InputEvent) -> void:
 	if not engine.is_running():
 		return
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		touch.pad_device = event.device
 	if event is InputEventJoypadButton:
 		get_viewport().set_input_as_handled()
 		_press(event.button_index, event.pressed)
@@ -140,6 +134,10 @@ func _press(button: int, pressed: bool) -> void:
 		_down.erase(button)
 	if touch.editor:
 		return
+	if catching.is_valid():
+		if pressed and button != JOY_BUTTON_GUIDE:
+			catching.call(button)
+		return
 	if menus and menus.visible:
 		if pressed and button in [JOY_BUTTON_A, RT]:
 			menus.pad_press()
@@ -150,15 +148,34 @@ func _press(button: int, pressed: bool) -> void:
 			_repeat_in = REPEAT_AFTER
 			menus.pad_move(_way)
 		return
-	_set_keys(button, pressed, {
-		AlephOneEngine.STATE_PLAYING: PLAY_KEYS,
-		AlephOneEngine.STATE_TERMINAL: TERMINAL_KEYS,
-	}.get(engine.get_state(), DIALOG_KEYS))
+	var state := engine.get_state()
+	if button == _weapon_button and not pressed:
+		_let_go_of_weapon()
+	elif state == AlephOneEngine.STATE_PLAYING:
+		if touch.picker.visible and pressed and button in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+			touch.picker.step(WAYS[button].x)
+		elif pressed and map.action_of(button) in ["next", "prev"]:
+			_weapon_button = button
+			_weapon_held = 0.0
+		else:
+			_set_keys(button, pressed, { button: map.keys_of(button) })
+	else:
+		_set_keys(button, pressed, TERMINAL_KEYS if state == AlephOneEngine.STATE_TERMINAL else DIALOG_KEYS)
+
+
+## A quick press goes to the next weapon. A long one opened the picker.
+func _let_go_of_weapon() -> void:
+	var code: int = map.keys_of(_weapon_button)[0]
+	_weapon_button = -1
+	if touch.picker.visible:
+		touch.picker.choose()
+	else:
+		touch.tap_key(code)
 
 
 ## A key stays down while any button holds it.
-func _set_keys(button: int, pressed: bool, map: Dictionary) -> void:
-	var codes: Array = map.get(button, []) if pressed else _held.get(button, [])
+func _set_keys(button: int, pressed: bool, keys: Dictionary) -> void:
+	var codes: Array = keys.get(button, []) if pressed else _held.get(button, [])
 	_held.erase(button)
 	for code: int in codes:
 		if not _held.values().any(func(others: Array) -> bool: return code in others):
@@ -179,19 +196,33 @@ func _process(delta: float) -> void:
 	if in_menu:
 		_steer_menu(delta)
 	elif state == AlephOneEngine.STATE_PLAYING:
-		var speed := TouchControls.shape_stick(_move.limit_length(), DEAD_ZONE)
+		var speed := TouchControls.shape_stick(_move.limit_length(), _dead_zone())
 		if speed != Vector2.ZERO or _moving:
 			_moving = speed != Vector2.ZERO
 			engine.set_stick(speed)
-		_turn(delta)
+		if _weapon_button >= 0:
+			_weapon_held += delta
+			if _weapon_held >= WeaponPicker.HOLD_TIME and _weapon_held - delta < WeaponPicker.HOLD_TIME:
+				touch.picker.open()
+		if touch.picker.visible:
+			var flick := absf(_look.x) > 0.6
+			if flick and not _flicked:
+				touch.picker.step(int(signf(_look.x)))
+			_flicked = flick
+		else:
+			_turn(delta)
+
+
+func _dead_zone() -> float:
+	return clampf(touch.options.value("pad_dead_zone") / 100.0, 0.0, 0.9)
 
 
 func _turn(delta: float) -> void:
-	var push := clampf(inverse_lerp(DEAD_ZONE, 1.0, _look.length()), 0.0, 1.0)
+	var push := clampf(inverse_lerp(_dead_zone(), 1.0, _look.length()), 0.0, 1.0)
 	if push <= 0.0:
 		return
 	# Squared, so that a light push aims finely.
-	var rate := _look.normalized() * push * push * engine.get_touch_look_speed()
+	var rate := _look.normalized() * push * push * engine.get_touch_look_speed() * touch.options.value("pad_speed") / 100.0
 	rate *= Vector2(TURN_SPEED, TILT_SPEED * touch.options.value("look_up") / 100.0)
 	_look_rest += rate * delta / TouchControls.DEGREES_PER_STEP
 	var step := Vector2i(_look_rest)

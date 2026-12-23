@@ -18,14 +18,21 @@ godot = pathlib.Path(__file__).resolve().parent.parent
 project = godot / "project"
 
 
-# While a terminal is open, hide the health and weapon panels and let the
-# terminal fill the screen, so its text can be read on a phone.
+# Changes for a phone. While a terminal is open, hide the health and weapon
+# panels and let the terminal fill the screen, so its text can be read.
 CHANGES = {
     "Plugins/Enhanced HUD/Plugin.lua": [
         (b"  -- net stats", b"  if Screen.term_active then return end\r\n\r\n  -- net stats"),
         (b"math.floor(sh - 260*scale)", b"math.floor(sh)"),
         (b"math.floor(sw - 400*scale)", b"math.floor(sw)"),
         (b"sy + 0.23*(sh - h)", b"sy + (sh - h)/2"),
+        # The player can choose how large the panels are. The crosshairs stay.
+        (b"  for k in pairs(img) do\r\n    if type(img[k])",
+         b"  local whole = scale\r\n  local panels = scale * Screen.host_hud_scale\r\n  scale = panels\r\n"
+         b"  for k in pairs(img) do\r\n    scale = string.find(k, \"Crosshair\") and whole or panels\r\n    if type(img[k])"),
+        (b"  pos = {}\r\n", b"  scale = panels\r\n  pos = {}\r\n"),
+        (b"  bgf = Fonts.new", b"  pos.crosshairRocket.x = math.floor(rawpos.crosshairRocket.x * whole)\r\n"
+         b"  pos.crosshairAlien.y = math.floor(rawpos.crosshairAlien.y * whole)\r\n\r\n  bgf = Fonts.new"),
     ],
 }
 

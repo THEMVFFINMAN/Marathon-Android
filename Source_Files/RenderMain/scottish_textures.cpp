@@ -122,6 +122,7 @@ not only that, but texture_horizontal_polygon() is actually faster than texture_
 #include "SW_Texture_Extras.h"
 #ifdef A1_GODOT
 #include "a1_hd_draw.h"
+#include "a1_sprites_draw.h"
 extern SDL_PixelFormat pixel_format_32;
 #endif
 
@@ -720,6 +721,19 @@ void Rasterizer_SW_Class::texture_rectangle(rectangle_definition& textured_recta
 			short screen_x= rectangle->x0;
 			struct bitmap_definition *texture= rectangle->texture;
 	
+#ifdef A1_GODOT
+			if (rectangle->transfer_mode == _textured_transfer && !(rectangle->flags & _SHADELESS_BIT) &&
+				bit_depth == 32 && a1host::hd_sprites_enabled())
+			{
+				if (const auto *sprite = a1host::hd_sprite(texture, rectangle->shading_tables, rectangle->ShapeDesc))
+				{
+					void *table = NULL;
+					calculate_shading_table(table, view, rectangle->shading_tables, (short)MIN(rectangle->depth, SHRT_MAX), rectangle->ambient_shade);
+					a1hd::draw_sprite(*sprite, *rectangle, a1hd::light_of(table, rectangle->shading_tables), screen, pixel_format_32.Amask);
+					return;
+				}
+			}
+#endif
 			short *y0_table= scratch_table0, *y1_table= scratch_table1;
 			struct _vertical_polygon_data *header= (struct _vertical_polygon_data *)precalculation_table;
 			struct _vertical_polygon_line_data *data= (struct _vertical_polygon_line_data *) (header+1);

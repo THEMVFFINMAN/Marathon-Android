@@ -5,6 +5,8 @@ extends Control
 ## sets a speed: a light push walks slowly and a full push runs. It must never
 ## press the run key, which Marathon treats as "use" when tapped twice.
 
+signal button_pressed
+
 const STICK_RADIUS := 95.0
 const STICK_DEAD_ZONE := 0.15
 const LOOK_SPEED := 1.1 # times the "Touch Look Speed" setting
@@ -20,6 +22,8 @@ var layout := ControlLayout.new()
 var options := TouchOptions.new()
 var editor: LayoutEditor
 var pad_in_use := false # a game controller is doing the work
+var pad_device := 0 # which one
+var picker := WeaponPicker.new()
 var offer_editor := true # a button in menus that opens it
 var enabled := true:
 	set(value):
@@ -76,6 +80,11 @@ var _buttons := []
 var _map_open := false
 var _use := AlephOneEngine.USE_NOTHING # what the USE button is showing
 var _use_lost := 0.0 # seconds since its target went away
+var _weapon_finger := -1 # on NEXT or PREV; what it does is decided when it lifts
+var _weapon_code := 0
+var _weapon_since := 0
+var _pick_finger := -1 # on the open picker
+var _taps := {} # scancode -> when to let go of it
 var _held := {} # finger -> index in _buttons
 var _keys := {} # scancode -> how many fingers hold it
 var _shot := [] # keys held by tapping the screen
@@ -99,9 +108,17 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	layout.load_saved()
 	options.load_saved()
+	picker.engine = engine
+	picker.top_level = true # its look does not depend on these controls
+	add_child(picker)
 
 
 func _process(delta: float) -> void:
+	self_modulate.a = 1.0 if editor else clampf(options.value("button_opacity") / 100.0, 0.1, 1.0)
+	for code: int in _taps.keys():
+		if Time.get_ticks_msec() >= _taps[code]:
+			_taps.erase(code)
+			_hold(code, false)
 	if editor:
 		return
 	var state := engine.get_state() if engine.is_running() else AlephOneEngine.STATE_MENU
@@ -109,6 +126,10 @@ func _process(delta: float) -> void:
 	if state == _state and picture == _picture:
 		if state == AlephOneEngine.STATE_PLAYING:
 			_update_hints(delta)
+			if _weapon_finger >= 0 and not picker.visible and Time.get_ticks_msec() - _weapon_since >= WeaponPicker.HOLD_TIME * 1000:
+				picker.open()
+				if picker.visible:
+					_pick_finger = _weapon_finger
 			if _tap_ends and Time.get_ticks_msec() >= _tap_ends:
 				_tap_ends = 0
 				_shoot([])
@@ -309,9 +330,22 @@ func _bar_height() -> float:
 
 
 func _press(finger: int, at: Vector2) -> void:
+	if picker.visible and _pick_finger < 0:
+		if picker.point(at):
+			_pick_finger = finger
+			return
+		picker.close()
 	var index := _button_at(at)
 	if index >= 0:
 		_held[finger] = index
+		button_pressed.emit()
+		if _is_weapon_button(index):
+			if _weapon_finger < 0:
+				_weapon_finger = finger
+				_weapon_code = _buttons[index][1]
+				_weapon_since = Time.get_ticks_msec()
+			queue_redraw()
+			return
 		for code: int in _codes(index):
 			_hold(code, true)
 		queue_redraw()
@@ -336,9 +370,20 @@ func _press(finger: int, at: Vector2) -> void:
 			_shoot(_tap_codes(at))
 
 
+func _is_weapon_button(index: int) -> bool:
+	return _buttons[index] in PLAY_BUTTONS and _buttons[index][1] in [Scancodes.R, Scancodes.F]
+
+
 func _codes(index: int) -> Array:
 	var code: int = _buttons[index][1]
 	return TRIGGERS if code == BOTH_TRIGGERS else [code]
+
+
+## Holds a key for a moment, for a press that is over already.
+func tap_key(code: int) -> void:
+	if not _taps.has(code):
+		_hold(code, true)
+	_taps[code] = Time.get_ticks_msec() + TAP_SHOT
 
 
 ## Several fingers can hold the same key. The last one lets go of it.
@@ -378,7 +423,9 @@ func tilt(rate: Vector3, delta: float) -> void:
 
 
 func _drag(finger: int, at: Vector2, relative: Vector2) -> void:
-	if finger == _stick_finger:
+	if finger == _pick_finger:
+		picker.point(at)
+	elif finger == _stick_finger:
 		_stick_at = at
 		_update_stick()
 		queue_redraw()
@@ -393,10 +440,19 @@ func _drag(finger: int, at: Vector2, relative: Vector2) -> void:
 
 
 func _release(finger: int) -> void:
+	if finger == _pick_finger:
+		_pick_finger = -1
+		if finger != _weapon_finger or picker.slid:
+			picker.choose()
+	elif finger == _weapon_finger and not picker.visible:
+		tap_key(_weapon_code)
 	if _held.has(finger):
-		for code: int in _codes(_held[finger]):
-			_hold(code, false)
+		if not _is_weapon_button(_held[finger]):
+			for code: int in _codes(_held[finger]):
+				_hold(code, false)
 		_held.erase(finger)
+	if finger == _weapon_finger:
+		_weapon_finger = -1
 	if finger == _stick_finger:
 		_stick_finger = -1
 		_update_stick()
@@ -425,6 +481,12 @@ func _release_all() -> void:
 		_hold(Scancodes.TAB, false)
 	_tapped_at = -TAP_AGAIN
 	_tilt_rest = Vector2.ZERO
+	_weapon_finger = -1
+	_pick_finger = -1
+	picker.close()
+	for code: int in _taps:
+		_hold(code, false)
+	_taps.clear()
 	for finger in _held.keys():
 		_release(finger)
 	_stick_finger = -1

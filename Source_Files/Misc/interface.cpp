@@ -136,6 +136,7 @@ extern TP2PerfGlobals perf_globals;
 #ifdef A1_GODOT
 #include "a1_display.h"
 #include "a1_menu.h"
+#include "a1_level.h"
 #endif
 #include "SoundManager.h"
 #include "fades.h"
@@ -2445,6 +2446,9 @@ static void transfer_to_new_level(
 
 	if(success)
 	{
+#ifdef A1_GODOT
+		if (game_state.user == _single_player) a1host::level_finished(level_number == (shapes_file_is_m1() ? 100 : EPILOGUE_LEVEL_NUMBER));
+#endif
 		stop_fade();
 		set_fade_effect(NONE);
 //		if(OGL_IsActive())
@@ -2479,6 +2483,9 @@ static void transfer_to_new_level(
 	if(success)
 	{
 		start_game(game_state.user, true);
+#ifdef A1_GODOT
+		a1host::level_entered();
+#endif
 	} else {
 		display_loading_map_error();
 		finish_game(true);
@@ -2790,6 +2797,9 @@ static bool begin_game(
 		if(success)
 		{
 			start_game(user, false);
+#ifdef A1_GODOT
+			if (user == _single_player) a1host::level_entered();
+#endif
 		} else {
 			clean_up_after_failed_game(user == _network_player, record_game, clean_up_on_failure);
 		}

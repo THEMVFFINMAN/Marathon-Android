@@ -5,6 +5,7 @@
 #include "player.h"
 #include "projectiles.h"
 #include "monsters.h"
+#include "weapons.h"
 #include "computer_interface.h"
 #define DONT_REPEAT_DEFINITIONS
 #include "projectile_definitions.h"
@@ -12,16 +13,23 @@
 
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 
 extern short get_panel_class(short panel_type);
 extern projectile_definition *get_projectile_definition(short type);
 extern short a1host_projectile_in_hand(short player_index);
+extern short a1host_weapon_at(short player_index, short place, int *rounds);
+extern player_weapon_data *get_player_weapon_data(const short player_index);
 extern bool a1host_is_hostile(short monster_index, short target_index);
 
 namespace {
 std::atomic<a1host::Use> g_use{ a1host::Use::nothing };
 std::atomic<bool> g_map_open{ false };
 std::atomic<bool> g_auto_fire{ false };
+std::atomic<int> g_choice{ -1 };
+std::atomic<int> g_shots{ 0 }, g_hurt{ 0 };
+std::mutex g_weapons_mutex;
+std::vector<a1host::Weapon> g_weapons;
 
 const int kFarthestShot = 14; // world units; about as far as the first levels are lit
 
@@ -43,6 +51,32 @@ a1host::Use find_use() {
 		case _panel_is_triple_shield_refuel: return Use::recharge;
 		default: return Use::switch_;
 	}
+}
+
+void list_weapons() {
+	std::vector<a1host::Weapon> found;
+	const short chosen = get_player_weapon_data(local_player_index)->desired_weapon;
+	for (short place = 0; place < MAXIMUM_NUMBER_OF_WEAPONS; ++place) {
+		int rounds = 0;
+		const short type = a1host_weapon_at(local_player_index, place, &rounds);
+		if (type != NONE) found.push_back({ place, type, rounds, type == chosen });
+	}
+	std::lock_guard<std::mutex> lock(g_weapons_mutex);
+	g_weapons = std::move(found);
+}
+
+// Compares with the last time round the main loop.
+void note_feel() {
+	static int last_shots = 0, last_energy = 0, last_tick = 0;
+	int shots = 0;
+	for (const auto &weapon : get_player_weapon_data(local_player_index)->weapons)
+		for (const auto &trigger : weapon.triggers) shots += trigger.shots_fired;
+	const int energy = local_player->suit_energy, tick = dynamic_world->tick_count;
+	if (tick >= last_tick && tick - last_tick < TICKS_PER_SECOND) { // still the same game
+		if (shots > last_shots) g_shots += shots - last_shots;
+		if (energy < last_energy) g_hurt += last_energy - energy;
+	}
+	last_shots = shots, last_energy = energy, last_tick = tick;
 }
 
 // Follows a shot straight from the player's eye until it hits something.
@@ -84,9 +118,21 @@ Use use_target() { return g_use; }
 bool map_open() { return g_map_open; }
 void set_auto_fire(bool on) { g_auto_fire = on; }
 
+std::vector<Weapon> weapons() {
+	std::lock_guard<std::mutex> lock(g_weapons_mutex);
+	return g_weapons;
+}
+
+void choose_weapon(int place) { g_choice = place; }
+int take_weapon_choice() { return g_choice.exchange(-1); }
+Feel take_feel() { return { g_shots.exchange(0), g_hurt.exchange(0) }; }
+
 void update_hints(bool playing) {
 	g_use = playing ? find_use() : Use::nothing;
 	g_map_open = playing && PLAYER_HAS_MAP_OPEN(local_player);
+	if (!playing) return;
+	list_weapons();
+	note_feel();
 }
 } // namespace a1host
 

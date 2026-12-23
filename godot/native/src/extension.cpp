@@ -4,6 +4,8 @@
 #include "a1_display.h"
 #include "a1_menu.h"
 #include "a1_hints.h"
+#include "a1_level.h"
+#include "a1_view.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/classes/audio_frame.hpp>
@@ -69,6 +71,12 @@ protected:
 		ClassDB::bind_method(D_METHOD("get_use_target"), &AlephOneEngine::get_use_target);
 		ClassDB::bind_method(D_METHOD("set_auto_fire", "on"), &AlephOneEngine::set_auto_fire);
 		ClassDB::bind_method(D_METHOD("is_map_open"), &AlephOneEngine::is_map_open);
+		ClassDB::bind_method(D_METHOD("get_weapons"), &AlephOneEngine::get_weapons);
+		ClassDB::bind_method(D_METHOD("choose_weapon", "place"), &AlephOneEngine::choose_weapon);
+		ClassDB::bind_method(D_METHOD("take_feel"), &AlephOneEngine::take_feel);
+		ClassDB::bind_method(D_METHOD("get_level_stats"), &AlephOneEngine::get_level_stats);
+		ClassDB::bind_method(D_METHOD("set_hud_size", "percent"), &AlephOneEngine::set_hud_size);
+		ClassDB::bind_method(D_METHOD("set_terminal_text", "percent"), &AlephOneEngine::set_terminal_text);
 		BIND_CONSTANT(USE_NOTHING);
 		BIND_CONSTANT(USE_DOOR);
 		BIND_CONSTANT(USE_SWITCH);
@@ -141,6 +149,42 @@ public:
 	int get_use_target() const { return static_cast<int>(a1host::use_target()); }
 	void set_auto_fire(bool on) { a1host::set_auto_fire(on); }
 	bool is_map_open() const { return a1host::map_open(); }
+	// The weapons the player could take up now, in the order they are cycled through.
+	TypedArray<Dictionary> get_weapons() const {
+		TypedArray<Dictionary> list;
+		for (const auto &weapon : a1host::weapons()) {
+			Dictionary entry;
+			entry["place"] = weapon.place;
+			entry["type"] = weapon.type;
+			entry["rounds"] = weapon.rounds;
+			entry["chosen"] = weapon.chosen;
+			list.push_back(entry);
+		}
+		return list;
+	}
+	void choose_weapon(int place) { a1host::choose_weapon(place); }
+	// Shots fired and strength lost since the last call.
+	Vector2i take_feel() {
+		const a1host::Feel feel = a1host::take_feel();
+		return Vector2i(feel.shots, feel.hurt);
+	}
+	Dictionary get_level_stats() const {
+		const a1host::LevelStats stats = a1host::level_stats();
+		Dictionary entry;
+		entry["serial"] = stats.serial; // 0: no level finished yet
+		entry["name"] = String::utf8(stats.name.c_str());
+		entry["last"] = stats.last;
+		entry["seconds"] = stats.seconds;
+		entry["kills"] = stats.kills;
+		entry["explored"] = stats.explored;
+		entry["secrets"] = stats.secrets;
+		entry["secrets_found"] = stats.secrets_found;
+		entry["civilians"] = stats.civilians;
+		entry["civilians_alive"] = stats.civilians_alive;
+		return entry;
+	}
+	void set_hud_size(int percent) { a1host::set_hud_size(percent); }
+	void set_terminal_text(int percent) { a1host::set_terminal_text(percent); }
 	bool is_showing_picture() const { return a1host::showing_picture(); }
 	double get_touch_look_speed() const { return a1host::touch_look_speed() / 100.0; } // 1 is normal
 	// See a1_menu.h for the commands and settings.

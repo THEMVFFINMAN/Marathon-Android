@@ -10,6 +10,7 @@ extends Node
 ##   controls       print where the touch controls are and what the editor shows
 ##   pad <button> <1 or 0>   a game controller's button, by Godot's number
 ##   axis <axis> <value>     one of its sticks or triggers
+##   feel           print the open weapon picker and the controller's buttons
 ##   settings       print the engine's settings that the menus show
 ##   speed          print the player's speed over the last half second
 ##   suspend|resume                             as when the app is backgrounded
@@ -150,9 +151,12 @@ func _run(parts: PackedStringArray) -> void:
 			motion.axis = int(parts[2]) as JoyAxis
 			motion.axis_value = float(parts[3])
 			_send(motion)
+		"feel":
+			print(get_parent()._touch.picker.describe())
+			print("MAP ", PadMap.ACTIONS.keys().map(func(id: String) -> String: return id + "=" + get_parent()._pad.map.describe(id)))
 		"settings":
 			var text := "SETTINGS"
-			for id: String in ["crosshairs", "hd_textures", "can_cheat", "unsaved", "smooth", "wide_view"]:
+			for id: String in ["crosshairs", "hd_textures", "hd_sprites", "can_cheat", "unsaved", "smooth", "wide_view"]:
 				text += " %s=%d" % [id, engine.get_setting(id)]
 			print(text)
 		"speed":

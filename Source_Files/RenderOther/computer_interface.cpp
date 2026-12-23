@@ -324,6 +324,10 @@ static void	set_text_face(struct text_face_data *text_face);
 static void draw_line(char *base_text, short start_index, short end_index, Rect *bounds,
 	terminal_text_t *terminal_text, short *text_face_start_index,
 	short line_number);
+#ifdef A1_GODOT
+static void calculate_maximum_lines_for_groups(struct terminal_groupings *groups,
+	short group_count, char *text_base);
+#endif
 static bool calculate_line(char *base_text, short width, short start_index, 
 	short text_end_index, short *end_index);
 static void handle_reading_terminal_keys(short player_index, int32 action_flags);
@@ -346,6 +350,9 @@ static void encode_text(terminal_text_t *terminal_text);
 static void decode_text(terminal_text_t *terminal_text);
 
 #include "sdl_fonts.h"
+#ifdef A1_GODOT
+#include "a1_view.h"
+#endif
 #include "joystick.h" // for AO_SCANCODE_BASE_JOYSTICK_BUTTON
 
 
@@ -576,6 +583,10 @@ void enter_computer_interface(
 // dprintf("You have one confused font.");
 			terminal_text->lines_per_page= lines_per_page;
 		}
+#ifdef A1_GODOT
+		// The text may be larger than when these were counted
+		calculate_maximum_lines_for_groups(terminal_text->groupings.data(), terminal_text->groupings.size(), get_text_base(terminal_text));
+#endif
 	}
 
 	/* Tell everyone that this player is in the computer interface.. */	
@@ -1442,6 +1453,9 @@ static void draw_terminal_borders(
 	struct terminal_groupings *current_group= get_indexed_grouping(terminal_text, terminal_data->current_group);
 	if (current_group == NULL) return;
 	
+#ifdef A1_GODOT
+	const a1host::OwnTextSize own_size;
+#endif
 	switch(current_group->type)
 	{
 		case _logon_group:

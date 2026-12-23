@@ -21,6 +21,7 @@ var _message: Label
 var _touch: TouchControls
 var _menus: GameMenus
 var _pad: GamePad
+var _card: LevelCard
 var _frame_rate: Label
 var _frames := 0
 var _frames_since := 0
@@ -73,6 +74,10 @@ func _ready() -> void:
 	if _options.has("user"):
 		_touch.layout.path = String(_options["user"]).path_join("controls.cfg")
 		_touch.options.path = String(_options["user"]).path_join("touch.cfg")
+	_card = LevelCard.new()
+	_card.engine = _engine
+	_card.options = _touch.options
+	add_child(_card)
 	if not _options.has("classic-menus"):
 		_engine.set_host_menus(true)
 		_touch.offer_editor = false
@@ -87,9 +92,19 @@ func _ready() -> void:
 	_pad.engine = _engine
 	_pad.touch = _touch
 	_pad.menus = _menus
+	if _options.has("user"):
+		_pad.map.path = String(_options["user"]).path_join("controller.cfg")
+	if _menus:
+		_menus.pad = _pad
 	_pad.taken_up.connect(_use_touch.bind(false))
 	_pad.put_down.connect(func() -> void: _use_touch(_options.has("touch") or OS.has_feature("mobile")))
 	add_child(_pad)
+
+	var rumble := Rumble.new()
+	rumble.engine = _engine
+	rumble.touch = _touch
+	rumble.log_buzzes = _options.has("steps")
+	add_child(rumble)
 
 	_frame_rate = Label.new()
 	_frame_rate.set_anchors_and_offsets_preset(PRESET_CENTER_TOP)
@@ -177,6 +192,8 @@ func _process(_delta: float) -> void:
 	_update_keyboard()
 	_update_mouse()
 	_update_frame_rate()
+	_engine.set_hud_size(_touch.options.value("hud_size"))
+	_engine.set_terminal_text(_touch.options.value("terminal_text"))
 	var alert := _engine.take_alert()
 	if alert:
 		_message.text = alert

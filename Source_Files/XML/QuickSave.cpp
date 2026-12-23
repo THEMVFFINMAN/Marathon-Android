@@ -52,6 +52,9 @@
 #include "SDL_rwops_ostream.h"
 #include "WadImageCache.h"
 #include "InfoTree.h"
+#ifdef A1_GODOT
+#include "a1_level.h"
+#endif
 
 namespace algo = boost::algorithm;
 
@@ -658,7 +661,15 @@ void create_updated_save(QuickSave& save)
 	}
 }
 
+#ifdef A1_GODOT
+bool create_quick_save(void) { return a1host_write_save(nullptr, nullptr); }
+
+// Given a file name of its own, a save replaces the last one there and stays
+// out of the count of quick saves
+bool a1host_write_save(const char *own_file, const char *name)
+#else
 bool create_quick_save(void)
+#endif
 {
     QuickSave save;
 
@@ -688,6 +699,10 @@ bool create_quick_save(void)
     std::ostringstream oss;
     oss << save.save_time;
     std::string base = oss.str();
+#ifdef A1_GODOT
+    if (own_file) base = own_file;
+    if (name) save.name = name;
+#endif
 
     save.save_file.FromDirectory(quicksave_dir);
     save.save_file.AddPart(base + ".sgaA");
@@ -697,6 +712,9 @@ bool create_quick_save(void)
     bool success = build_map_preview(image_stream);
     success = save_game_file(save.save_file, metadata, image_stream.str());
     
+#ifdef A1_GODOT
+    if (own_file) return success;
+#endif
     if (success)
         QuickSaves::instance()->delete_surplus_saves(environment_preferences->maximum_quick_saves);
     return success;

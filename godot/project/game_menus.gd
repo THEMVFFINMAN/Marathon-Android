@@ -14,7 +14,7 @@ const TOUCH_HELP := [
 	["Look", "Slide on the right half. Look speed is in Preferences."],
 	["FIRE and ALT", "The two triggers, and BOTH for the two together. Slide from any of them to aim while firing."],
 	["USE", "Appears when there is something to use, and says what: DOOR, SWITCH, READ, SAVE or CHARGE."],
-	["NEXT and PREV", "Change weapon."],
+	["NEXT and PREV", "Change weapon. Hold either to pick from all of them."],
 	["MAP", "Shows the map, with + and - to zoom. Press it again to go back."],
 	["In a terminal", "NEXT and BACK turn the pages. EXIT leaves."],
 	["More", "Preferences, then TOUCH, has tap to fire, auto-fire and tilt aiming."],
@@ -27,17 +27,19 @@ const TOUCH_SWITCHES := [ # label, option, what it does
 	["Lift to use", "lift_use", "Letting go of the stick opens the door or works the switch in front of you."],
 	["Tilt to aim", "tilt", "Turn the phone to look around. Needs a phone with a gyroscope."],
 ]
-const PAD_HELP := [
+const PAD_HELP := [ # {action} stands for the buttons that do it
 	["Move", "Left stick. A light push walks, a full push runs."],
 	["Look", "Right stick. Look speed is in Preferences."],
-	["Fire", "Right trigger, and left trigger for the second one. Right bumper pulls both."],
-	["Use", "A (bottom button) opens doors, works switches and saves at pattern buffers."],
-	["Weapons", "B and Y, or left and right on the D-pad."],
-	["Map", "X. Up and down on the D-pad zoom."],
-	["Pause", "Start"],
+	["Fire", "{fire}, and {alt} for the second trigger. {both} pulls both."],
+	["Use", "{use}: opens doors, works switches and saves at pattern buffers."],
+	["Weapons", "{next}, and back with {prev}. Hold one to pick with the right stick."],
+	["Map", "{map}. Zoom with {zoom_in} and {zoom_out}."],
+	["Pause", "{pause}"],
+	["Change these", "Preferences, then CONTROLLER."],
 	["In a terminal", "A goes on, D-pad up goes back, B leaves."],
 	["Touch controls", "Touch the screen to bring them back."],
 ]
+const PRESS_NOW := "Press a button"
 const CHEATS := [ # label, cheat, what it says afterwards
 	["FULL SHIELDS", "shields", "Triple shields and full oxygen."],
 	["AMMO", "ammo", "Ammunition for every weapon."],
@@ -68,6 +70,7 @@ Open Font License."""
 
 var engine: AlephOneEngine
 var touch: TouchControls
+var pad: GamePad
 
 var _background: Texture2D = load("res://ui/background.png")
 var _menu := AlephOneEngine.MENU_NONE
@@ -134,6 +137,8 @@ func _draw() -> void:
 
 
 func _clear() -> void:
+	if pad:
+		pad.catching = Callable()
 	for old: Control in [_content, _question]:
 		if old:
 			remove_child(old)
@@ -164,6 +169,7 @@ func open(page: String) -> void:
 		"touch": _build_touch()
 		"screen": _build_screen()
 		"cheats": _build_cheats()
+		"controller": _build_controller()
 		"help": _build_help()
 		"about": _build_about()
 		"pause": _build_pause()
@@ -177,7 +183,7 @@ func back() -> void:
 		_command("resume")
 	elif _page == "settings":
 		_leave_settings()
-	elif _page in ["touch", "screen", "cheats"]:
+	elif _page in ["touch", "screen", "cheats", "controller"]:
 		_leave_subpage()
 	elif _page != "main" and _content:
 		_home()
@@ -363,6 +369,8 @@ func _build_settings() -> void:
 	_add_word(end, Word.new("SCREEN", "", 48), _open_subpage.bind("screen"))
 	if touch.enabled:
 		_add_word(end, Word.new("TOUCH", "", 48), _open_subpage.bind("touch"))
+	if touch.pad_in_use or not Input.get_connected_joypads().is_empty():
+		_add_word(end, Word.new("CONTROLLER", "", 48), _open_subpage.bind("controller"))
 	_add_word(end, Word.new("CHEATS", "", 48), _open_subpage.bind("cheats"))
 	if _menu == AlephOneEngine.MENU_MAIN:
 		_add_word(end, Word.new("MORE", "", 48), func() -> void:
@@ -377,13 +385,16 @@ func _build_touch() -> void:
 	var row := _row(page, 48)
 	row.size_flags_vertical = SIZE_EXPAND_FILL
 	var left := _column(row, 4)
-	var right := _column(row, 10)
+	var right := _column(row, 4)
 	for column: Control in [left, right]:
 		column.size_flags_horizontal = SIZE_EXPAND_FILL
 	for i in TOUCH_SWITCHES.size():
 		var line: Array = TOUCH_SWITCHES[i]
 		_add_option(left if i < 3 else right, line[0], line[1], line[2])
-	_add_option_slider(right, "Tilt speed", "tilt_speed", 20, 300, func(value: int) -> String: return "%d%%" % value)
+	var percent := func(value: int) -> String: return "%d%%" % value
+	_add_option_slider(right, "Tilt speed", "tilt_speed", 20, 300, percent)
+	_add_option(right, "Vibration", "vibration")
+	_add_option_slider(left, "How solid the buttons look", "button_opacity", 20, 100, percent)
 	var end := _row(page, 36)
 	_add_word(end, Word.new("BACK", "back", 46), _leave_subpage)
 	_add_word(end, Word.new("REARRANGE", "rearrange", 42), func() -> void:
@@ -394,17 +405,70 @@ func _build_touch() -> void:
 func _build_screen() -> void:
 	var page := _column(_content, 8)
 	_heading(page, "Screen")
-	var column := _column(page, 8)
-	column.size_flags_vertical = SIZE_EXPAND_FILL
-	column.size_flags_horizontal = SIZE_SHRINK_CENTER
-	column.custom_minimum_size.x = size.x * 0.6
+	var row := _row(page, 48)
+	row.size_flags_vertical = SIZE_EXPAND_FILL
+	var left := _column(row, 8)
+	var right := _column(row, 8)
+	for column: Control in [left, right]:
+		column.size_flags_horizontal = SIZE_EXPAND_FILL
 	if engine.get_setting("hd_textures") >= 0:
-		_add_switch(column, "HD textures", "hd_textures")
-		_explain(column, "Sharper walls, floors and skies. Turn it off if the game slows down.")
-	_add_switch(column, "Smooth motion (60 fps)", "smooth")
-	_add_switch(column, "Wider view", "wide_view")
-	_add_option(column, "Show frame rate", "show_fps")
+		_add_switch(left, "HD textures", "hd_textures")
+		_explain(left, "Sharper walls, floors and skies.")
+	_add_switch(left, "HD sprites", "hd_sprites")
+	_explain(left, "Smoother monsters, items and weapons. Turn these off if the game slows down.")
+	_add_switch(left, "Smooth motion (60 fps)", "smooth")
+	_add_switch(left, "Wider view", "wide_view")
+	var percent := func(value: int) -> String: return "%d%%" % value
+	_add_option_slider(right, "Health and weapon panels", "hud_size", 60, 130, percent)
+	_add_option_slider(right, "Text in terminals", "terminal_text", 100, 150, percent)
+	_add_option(right, "Results after each level", "level_stats")
+	_add_option(right, "Show frame rate", "show_fps")
 	_add_word(page, Word.new("BACK", "back", 46), _leave_subpage)
+
+
+func _build_controller() -> void:
+	var page := _column(_content, 6)
+	_heading(page, "Controller")
+	var row := _row(page, 48)
+	row.size_flags_vertical = SIZE_EXPAND_FILL
+	var left := _column(row, 0)
+	var right := _column(row, 8)
+	for column: Control in [left, right]:
+		column.size_flags_horizontal = SIZE_EXPAND_FILL
+	for action: String in PadMap.ACTIONS:
+		var line := MenuParts.Choice.new(PadMap.ACTIONS[action][0], pad.map.describe(action))
+		line.pressed.connect(_catch_button.bind(action, line))
+		left.add_child(line)
+	var percent := func(value: int) -> String: return "%d%%" % value
+	_explain(right, "To change a button, choose what it should do on the left. Then press the button.")
+	_add_option_slider(right, "Look speed, compared to touch", "pad_speed", 20, 300, percent)
+	_add_option_slider(right, "Dead zone of the sticks", "pad_dead_zone", 0, 50, percent)
+	_explain(right, "Raise it if the view drifts by itself.")
+	_add_option(right, "Vibration", "vibration")
+	var end := _row(page, 36)
+	_add_word(end, Word.new("BACK", "back", 46), _leave_subpage)
+	_add_word(end, Word.new("RESET BUTTONS", "", 46), func() -> void:
+		pad.map.reset()
+		pad.map.save()
+		open("controller"))
+
+
+## Waits for a button to give to this action. Choosing the line again stops it.
+func _catch_button(action: String, line: MenuParts.Choice) -> void:
+	var waiting := line.words == PRESS_NOW
+	pad.catching = Callable()
+	for other: MenuParts.Choice in line.get_parent().get_children():
+		other.say(pad.map.describe(PadMap.ACTIONS.keys()[other.get_index()]))
+	if waiting:
+		return
+	line.say(PRESS_NOW)
+	pad.catching = func(button: int) -> void:
+		pad.map.assign(action, button)
+		pad.map.save()
+		var at := line.get_index()
+		open("controller")
+		_cursor = _content.find_children("*", "BaseButton", true, false).filter(
+				func(item: Control) -> bool: return item is MenuParts.Choice)[at]
 
 
 func _build_cheats() -> void:
@@ -490,10 +554,16 @@ func _build_help() -> void:
 	page.add_child(grid)
 	for line: Array in PAD_HELP if touch.pad_in_use else TOUCH_HELP if touch.enabled else KEYBOARD_HELP:
 		_text(grid, line[0], 24, MenuParts.GREEN)
-		var words := _text(grid, line[1], 22)
+		var words := _text(grid, _name_buttons(line[1]), 22)
 		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		words.size_flags_horizontal = SIZE_EXPAND_FILL
 	_add_word(page, Word.new("BACK", "back", 46), _home)
+
+
+func _name_buttons(text: String) -> String:
+	for action: String in PadMap.ACTIONS if pad else {}:
+		text = text.replace("{%s}" % action, pad.map.describe(action))
+	return text
 
 
 func _build_about() -> void:

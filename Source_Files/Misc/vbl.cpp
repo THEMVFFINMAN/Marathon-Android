@@ -1308,6 +1308,14 @@ uint32 parse_keymap(void)
 		  }
 	  }
 
+#ifdef A1_GODOT
+	  if (!hotkey_sequence[0])
+	  {
+		  const int weapon = a1host::take_weapon_choice();
+		  if (weapon >= 0) encode_hotkey_sequence(weapon);
+	  }
+#endif
+
 	  if (hotkey_sequence[0])
 	  {
 		  flags &= ~(_cycle_weapons_forward | _cycle_weapons_backward);

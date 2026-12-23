@@ -27,6 +27,8 @@
 #ifdef A1_GODOT
 #include "a1_menu.h"
 #include "a1_hints.h"
+#include "a1_level.h"
+#include "a1_view.h"
 #endif
 
 #include "map.h"
@@ -790,6 +792,8 @@ void main_event_loop(void)
 		{
 			const bool in_game = game_state == _game_in_progress && !ingame_dialog_active();
 			const bool paused = !in_game || !get_keyboard_controller_status();
+			a1host::update_level(in_game);
+			a1host::update_view();
 			// While paused a click resumes, so that counts as a menu.
 			a1host::set_state(paused ? a1host::State::menu :
 				player_in_terminal_mode(current_player_index) ? a1host::State::terminal :

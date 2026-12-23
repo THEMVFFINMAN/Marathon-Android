@@ -1,7 +1,7 @@
 class_name TouchOptions
 extends RefCounted
 ## The player's choices for the controls and other things the engine does not
-## keep. The optional ones start off.
+## keep. The optional aids start off.
 
 const DEFAULT_PATH := "user://touch.cfg"
 const SECTION := "touch"
@@ -14,6 +14,13 @@ const DEFAULTS := {
 	"tilt_speed": 100, # percent; at 100 the view turns exactly as far as the phone
 	"look_up": 100, # percent of the look speed, for looking up and down
 	"show_fps": 0,
+	"vibration": 1,
+	"button_opacity": 100, # percent
+	"hud_size": 100, # percent
+	"terminal_text": 100, # percent
+	"level_stats": 1, # show how a level went
+	"pad_speed": 100, # percent of the look speed, for the controller's stick
+	"pad_dead_zone": 20, # percent; how far a stick moves before it does something
 	"all_levels": 0, # offer every level for a new game, not just those reached
 }
 

@@ -1,5 +1,6 @@
 // Licensed under the GNU GPL v3 or later; see COPYING.
 #include "a1_host.h"
+#include "a1_level.h"
 #include "a1_display.h"
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -282,6 +283,11 @@ void suspend() {
 	SDL_PushEvent(&e);
 	std::lock_guard<std::mutex> lock(g_suspend_mutex);
 	g_suspended = true;
+}
+
+bool suspending() {
+	std::lock_guard<std::mutex> lock(g_suspend_mutex);
+	return g_suspended;
 }
 
 void resume() {

@@ -93,6 +93,7 @@ May 22, 2003 (Woody Zenfell):
 #ifdef A1_GODOT
 #include "a1_display.h"
 #include "a1_hd.h"
+#include "a1_sprites.h"
 #endif
 
 #include "Music.h"
@@ -3877,6 +3878,7 @@ InfoTree graphics_preferences_tree()
 	root.put_attr("fps_target", graphics_preferences->fps_target);
 #ifdef A1_GODOT
 	root.put_attr("hd_textures", a1host::hd_enabled());
+	root.put_attr("hd_sprites", a1host::hd_sprites_enabled());
 #endif
 	root.put_attr("anisotropy_level", graphics_preferences->OGL_Configure.AnisotropyLevel);
 	root.put_attr("multisamples", graphics_preferences->OGL_Configure.Multisamples);
@@ -4882,6 +4884,9 @@ void parse_graphics_preferences(InfoTree root, std::string version)
 	bool hd_textures = false;
 	root.read_attr("hd_textures", hd_textures);
 	a1host::set_hd_enabled(hd_textures);
+	bool hd_sprites = false;
+	root.read_attr("hd_sprites", hd_sprites);
+	a1host::set_hd_sprites_enabled(hd_sprites);
 #endif
 	root.read_attr("anisotropy_level", graphics_preferences->OGL_Configure.AnisotropyLevel);
 	root.read_attr("multisamples", graphics_preferences->OGL_Configure.Multisamples);

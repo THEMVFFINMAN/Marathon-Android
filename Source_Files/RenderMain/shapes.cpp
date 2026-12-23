@@ -112,6 +112,7 @@ Jan 17, 2001 (Loren Petrich):
 #include "SW_Texture_Extras.h"
 #ifdef A1_GODOT
 #include "a1_hd.h"
+#include "a1_sprites.h"
 #endif
 
 #include <SDL2/SDL_rwops.h>
@@ -1469,6 +1470,7 @@ void load_collections(
 		}
 #ifdef A1_GODOT
 		a1host::hd_load();
+		a1host::hd_sprites_load();
 #endif
 	}
 //	if (with_progress_bar)

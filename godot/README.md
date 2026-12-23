@@ -25,10 +25,21 @@ the `plugin-removal` release of Aleph One's `data-marathon` repository.
 - Widescreen at 60 frames a second, with an analog touch stick
 - Optional touch aids, off by default (Preferences, TOUCH): tap to fire, high
   taps for the second trigger, auto-fire, lift to use and tilt aiming
-- Game controllers (`project/game_pad.gd`), in play and in the menus
+- Game controllers (`project/game_pad.gd`), in play and in the menus. Buttons,
+  stick speed and dead zone can be changed (Preferences, CONTROLLER)
+- Autosaves (`native/src/a1_level.cpp`) at the start of each level and when the
+  app is sent to the background. They have two slots of their own, and dying
+  still goes back to the player's own last save
+- Holding NEXT or PREV shows all weapons to pick from
+- Vibration for shots, hits and touch buttons; not yet felt on a real device
+- Results after each level: time, kills, secret doors and how much was explored
+- Sizes for the health and weapon panels, terminal text and button opacity.
+  The panels' size needs game data packed by `tools/pack_data.py`
 - HD walls, floors and skies, off by default (Preferences, SCREEN). They are
-  drawn by the software renderer (`native/src/a1_hd*`); monsters, items and
-  weapons keep their original pictures
+  drawn by the software renderer (`native/src/a1_hd*`)
+- HD sprites, off by default: monsters, items, scenery and weapons enlarged
+  four times from the game's own pictures (`native/src/a1_sprites*`,
+  `a1_smooth.h`)
 - New games can start on any level already reached; cheats are in Preferences
 - Menus made for touch, in the style of the iOS port (`project/game_menus.gd`);
   `--classic-menus` shows Aleph One's own

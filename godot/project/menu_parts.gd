@@ -122,6 +122,28 @@ class Switch extends BaseButton:
 		draw_circle(knob, 13.0, GREEN if button_pressed else Color(1, 1, 1, 0.5))
 
 
+## A line that says what is chosen, and is pressed to change it.
+class Choice extends BaseButton:
+	var label := ""
+	var words := ""
+
+	func _init(text: String, now: String) -> void:
+		label = text
+		words = now
+		focus_mode = FOCUS_NONE
+		custom_minimum_size = Vector2(320, 48)
+
+	func say(now: String) -> void:
+		words = now
+		queue_redraw()
+
+	func _draw() -> void:
+		var font := get_theme_default_font()
+		draw_string(font, Vector2(4, size.y * 0.5 + 9), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 23, PALE)
+		draw_string(font, Vector2(0, size.y * 0.5 + 9), words, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 8, 23, GREEN)
+		draw_line(Vector2(4, size.y - 1), Vector2(size.x - 4, size.y - 1), Color(1, 1, 1, 0.15))
+
+
 ## One saved game in the list: its map, level, playing time and date.
 class SaveRow extends BaseButton:
 	var save := {}
@@ -154,5 +176,5 @@ class SaveRow extends BaseButton:
 			draw_texture_rect_region(_map, picture, Rect2((whole - part) * 0.5, part))
 		var room := size.x - 176
 		draw_string(font, Vector2(164, 38), save.name if save.name else save.level, HORIZONTAL_ALIGNMENT_LEFT, room, 27, GREEN)
-		draw_string(font, Vector2(164, 68), "Played " + save.played, HORIZONTAL_ALIGNMENT_LEFT, room, 20, PALE)
+		draw_string(font, Vector2(164, 68), ("%s, played %s" % [save.level, save.played]) if save.name else "Played " + save.played, HORIZONTAL_ALIGNMENT_LEFT, room, 20, PALE)
 		draw_string(font, Vector2(164, 95), "Saved " + save.time, HORIZONTAL_ALIGNMENT_LEFT, room, 20, PALE)

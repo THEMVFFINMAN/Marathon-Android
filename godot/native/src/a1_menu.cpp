@@ -23,6 +23,7 @@
 #include "items.h"
 #include "a1_display.h"
 #include "a1_hd.h"
+#include "a1_sprites.h"
 #include "a1_menu.h"
 
 #include <algorithm>
@@ -97,6 +98,7 @@ std::map<std::string, int> read_settings(Menu showing) {
 		{ "auto_switch", !flag(_inputmod_dont_switch_to_new_weapon) },
 		{ "crosshairs", player_preferences->crosshairs_active },
 		{ "hd_textures", hd_available() ? hd_enabled() : -1 }, // -1: not in this build
+		{ "hd_sprites", hd_sprites_enabled() },
 		{ "can_cheat", can_cheat(showing) },
 		{ "unsaved", unsaved },
 	};
@@ -135,6 +137,9 @@ void change_setting(const std::string &name, int value, Menu showing) {
 	} else if (name == "hd_textures") {
 		set_hd_enabled(value != 0);
 		if (showing == Menu::paused) hd_load(); // otherwise the next level loads them
+	} else if (name == "hd_sprites") {
+		set_hd_sprites_enabled(value != 0);
+		if (showing == Menu::paused) hd_sprites_load();
 	}
 }
 

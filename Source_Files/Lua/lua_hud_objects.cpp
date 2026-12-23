@@ -51,6 +51,9 @@ LUA_HUD_OBJECTS.CPP
 #include "Crosshairs.h"
 #include "OGL_Textures.h"
 #include "OGL_Setup.h"
+#ifdef A1_GODOT
+#include "a1_view.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -2731,7 +2734,18 @@ int Lua_Screen_Frame_Rect(lua_State *L)
 	return 0;
 }
 
+#ifdef A1_GODOT
+static int Lua_Screen_Get_Host_HUD_Scale(lua_State *L)
+{
+	lua_pushnumber(L, a1host::hud_size() / 100.0);
+	return 1;
+}
+#endif
+
 const luaL_Reg Lua_Screen_Get[] = {
+#ifdef A1_GODOT
+{"host_hud_scale", Lua_Screen_Get_Host_HUD_Scale},
+#endif
 {"width", Lua_Screen_Get_Width},
 {"height", Lua_Screen_Get_Height},
 {"renderer", Lua_Screen_Get_Renderer},

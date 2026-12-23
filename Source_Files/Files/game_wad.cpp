@@ -128,6 +128,9 @@ Feb 15, 2002 (Br'fin (Jeremy Parsons)):
 #include "Packing.h"
 
 #include "motion_sensor.h"	// ZZZ for reset_motion_sensor()
+#ifdef A1_GODOT
+#include "a1_level.h"
+#endif
 
 #include "Music.h"
 
@@ -1472,9 +1475,15 @@ bool save_game_file(FileSpecifier& File, const std::string& metadata, const std:
 	/* Save off the random seed. */
 	dynamic_world->random_seed= get_random_seed();
 
+#ifdef A1_GODOT
+	// Dying goes back to the player's own last save, not to an autosave
+	if (!a1host::autosaving())
+#endif
+	{
 	/* Setup to revert the game properly */
 	revert_game_data.game_is_from_disk= true;
 	revert_game_data.SavedGame = File;
+	}
 
 	// LP: add a file here; use temporary file for a safe save.
 	// Write into the temporary file first

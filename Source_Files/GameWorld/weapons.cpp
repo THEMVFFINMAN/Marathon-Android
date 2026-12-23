@@ -1974,6 +1974,29 @@ short a1host_projectile_in_hand(short player_index)
 	if (get_player_weapon_data(player_index)->current_weapon == NONE) return NONE;
 	return get_player_trigger_definition(player_index, _primary_weapon)->projectile_type;
 }
+
+// The weapon at a place in the order they are cycled through, or NONE if the
+// player could not ready it now. Counts the rounds for its first trigger
+short a1host_weapon_at(short player_index, short place, int *rounds)
+{
+	if (place < 0 || place >= NUMBER_OF_WEAPONS || CannotWieldWeapons()) return NONE;
+	const short weapon_index = weapon_ordering_array[place];
+	const player_data *player = get_player_data(player_index);
+	const weapon_definition *definition = get_weapon_definition(weapon_index);
+	if (weapon_index == _weapon_ball || definition->item_type == NONE || player->items[definition->item_type] <= 0 ||
+		!weapon_works_in_current_environment(weapon_index) || !player_weapon_has_ammo(player_index, weapon_index)) return NONE;
+	const short ammo = definition->weapons_by_trigger[_primary_weapon].ammunition_type;
+	*rounds = -1; // it needs none
+	if (definition->weapon_class != _melee_class)
+	{
+		*rounds = MAX(0, get_trigger_data(player_index, weapon_index, _primary_weapon)->rounds_loaded);
+		if (definition->weapon_class == _twofisted_pistol_class)
+			*rounds += MAX(0, get_trigger_data(player_index, weapon_index, _secondary_weapon)->rounds_loaded);
+		if (ammo != NONE && player->items[ammo] > 0)
+			*rounds += player->items[ammo] * definition->weapons_by_trigger[_primary_weapon].rounds_per_magazine;
+	}
+	return weapon_index;
+}
 #endif
 
 struct weapon_definition *get_current_weapon_definition(
