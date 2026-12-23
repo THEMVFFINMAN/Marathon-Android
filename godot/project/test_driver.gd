@@ -118,6 +118,18 @@ func _run(parts: PackedStringArray) -> void:
 					_mouse(spot, false)
 			if not found:
 				printerr("ERROR: no button ", parts[2])
+		"menu": # presses the word, switch or saved game with this label
+			var label := " ".join(parts.slice(2))
+			var spots: Array[Vector2] = get_parent()._menus.spots(label)
+			if spots.is_empty():
+				printerr("ERROR: no menu item ", label)
+			else:
+				if not get_viewport().get_visible_rect().has_point(spots[0]):
+					printerr("ERROR: %s is off the screen at %s" % [label, spots[0]])
+				_mouse(spots[0], true)
+				_mouse(spots[0], false)
+		"page":
+			get_parent()._menus.describe()
 		"controls":
 			_print_controls(get_parent()._touch)
 		"speed":
@@ -137,12 +149,10 @@ func _run(parts: PackedStringArray) -> void:
 			get_tree().quit()
 
 
-## Headless runs have no window to deliver input, so hand it to the viewport.
+## Handed to the viewport, as headless runs have no window to deliver input and
+## a window's own coordinates are scaled.
 func _send(event: InputEvent) -> void:
-	if DisplayServer.get_name() == "headless":
-		get_viewport().push_input(event, true)
-	else:
-		Input.parse_input_event(event)
+	get_viewport().push_input(event, true)
 
 
 func _mouse(at: Vector2, pressed: bool) -> void:

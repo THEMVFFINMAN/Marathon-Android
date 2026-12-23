@@ -9,6 +9,9 @@ extends Control
 ##   --view=<w>x<h>      screen size to pretend in headless runs
 ##   --touch             show the touch controls without a touch screen
 ##                       (Ctrl+T switches them while running; the mouse is a finger)
+##   --classic-menus     Aleph One's own menus instead of ours
+##   --quiet-window      keep the window off the screen and unfocused, to take
+##                       pictures of it without disturbing anyone
 ##   --steps=<steps>     scripted input and screenshots, see test_driver.gd
 ##   --steps=@<file>     the same, from a file
 
@@ -16,6 +19,7 @@ var _engine: AlephOneEngine
 var _view: TextureRect
 var _message: Label
 var _touch: TouchControls
+var _menus: GameMenus
 var _setup: DataSetup
 var _keyboard_shown := false
 var _options := {}
@@ -32,6 +36,12 @@ func _ready() -> void:
 		var view := String(_options.get("view", "1280x720")).split("x")
 		get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
 		get_window().content_scale_size = Vector2i(int(view[0]), int(view[1]))
+
+	if _options.has("quiet-window"):
+		get_window().unfocusable = true
+		get_window().position = Vector2i(-6000, 0)
+		var view := String(_options.get("view", "1280x720")).split("x")
+		get_window().size = Vector2i(int(view[0]), int(view[1]))
 
 	var background := ColorRect.new()
 	background.color = Color.BLACK
@@ -58,6 +68,13 @@ func _ready() -> void:
 	_touch.engine = _engine
 	if _options.has("user"):
 		_touch.layout.path = String(_options["user"]).path_join("controls.cfg")
+	if not _options.has("classic-menus"):
+		_engine.set_host_menus(true)
+		_touch.offer_editor = false
+		_menus = GameMenus.new()
+		_menus.engine = _engine
+		_menus.touch = _touch
+		add_child(_menus)
 	add_child(_touch)
 	_use_touch(_options.has("touch") or OS.has_feature("mobile"))
 
@@ -192,6 +209,9 @@ func _notification(what: int) -> void:
 			if _touch.editor:
 				_touch.editor.ask_cancel()
 				return
+			if _menus and _menus.visible:
+				_menus.back()
+				return
 			_engine.send_key(Scancodes.ESCAPE, true)
 			await get_tree().create_timer(0.1).timeout
 			_engine.send_key(Scancodes.ESCAPE, false)
@@ -215,6 +235,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and event.device != InputEvent.DEVICE_ID_EMULATION and not _touch.enabled:
 		_use_touch(true)
 	if _touch.editor:
+		return
+	if _menus and _menus.visible: # the game hears nothing while they are open
+		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+			_menus.back()
 		return
 	if event is InputEventMouse and _touch.enabled and _engine.get_state() != AlephOneEngine.STATE_MENU:
 		return # the mouse is standing in for a finger

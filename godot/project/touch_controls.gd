@@ -16,6 +16,7 @@ const EDIT_BUTTON := Rect2(24, -84, 230, 60) # from the bottom left
 var engine: AlephOneEngine
 var layout := ControlLayout.new()
 var editor: LayoutEditor
+var offer_editor := true # a button in menus that opens it
 var enabled := true:
 	set(value):
 		enabled = value
@@ -90,7 +91,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if _state == AlephOneEngine.STATE_MENU:
 		# Touches arrive here as mouse clicks too, which is what the game uses.
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not _picture and _edit_button().has_point(event.position):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and offer_editor and not _picture and _edit_button().has_point(event.position):
 			get_viewport().set_input_as_handled()
 			if not event.pressed:
 				open_editor()
@@ -290,7 +291,7 @@ func _draw() -> void:
 		var width := font.get_string_size(button[0], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		draw_string(font, at + Vector2(-width * 0.5, font_size * 0.35), button[0],
 				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.7, 1, 0.75, 0.9))
-	if _state == AlephOneEngine.STATE_MENU and not editor and not _picture:
+	if _state == AlephOneEngine.STATE_MENU and offer_editor and not editor and not _picture:
 		var edit := _edit_button()
 		draw_rect(edit, Color(0, 0, 0, 0.6))
 		draw_rect(edit, Color(0.4, 1, 0.5, 0.6), false, 2.0)

@@ -2,6 +2,7 @@
 // Licensed under the GNU GPL v3 or later; see COPYING.
 #include "a1_host.h"
 #include "a1_display.h"
+#include "a1_menu.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/classes/audio_frame.hpp>
@@ -12,6 +13,7 @@
 #include <godot_cpp/classes/node.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
+#include <godot_cpp/variant/typed_array.hpp>
 #include <cstring>
 
 using namespace godot;
@@ -27,6 +29,7 @@ class AlephOneEngine : public Node {
 
 public:
 	enum { STATE_MENU, STATE_PLAYING, STATE_TERMINAL }; // a1host::State
+	enum { MENU_NONE, MENU_MAIN, MENU_PAUSED }; // a1host::Menu
 
 protected:
 	static void _bind_methods() {
@@ -53,6 +56,15 @@ protected:
 		ClassDB::bind_method(D_METHOD("take_alert"), &AlephOneEngine::take_alert);
 		ClassDB::bind_method(D_METHOD("suspend"), &AlephOneEngine::suspend);
 		ClassDB::bind_method(D_METHOD("resume"), &AlephOneEngine::resume);
+		ClassDB::bind_method(D_METHOD("set_host_menus", "on"), &AlephOneEngine::set_host_menus);
+		ClassDB::bind_method(D_METHOD("get_menu"), &AlephOneEngine::get_menu);
+		ClassDB::bind_method(D_METHOD("menu_command", "command", "text", "value"), &AlephOneEngine::menu_command, DEFVAL(""), DEFVAL(0));
+		ClassDB::bind_method(D_METHOD("get_setting", "name"), &AlephOneEngine::get_setting);
+		ClassDB::bind_method(D_METHOD("get_saved_games"), &AlephOneEngine::get_saved_games);
+		ClassDB::bind_method(D_METHOD("get_saved_games_serial"), &AlephOneEngine::get_saved_games_serial);
+		BIND_CONSTANT(MENU_NONE);
+		BIND_CONSTANT(MENU_MAIN);
+		BIND_CONSTANT(MENU_PAUSED);
 		BIND_CONSTANT(STATE_MENU);
 		BIND_CONSTANT(STATE_PLAYING);
 		BIND_CONSTANT(STATE_TERMINAL);
@@ -114,6 +126,29 @@ public:
 	}
 	bool is_showing_picture() const { return a1host::showing_picture(); }
 	double get_touch_look_speed() const { return a1host::touch_look_speed() / 100.0; } // 1 is normal
+	// See a1_menu.h for the commands and settings.
+	void set_host_menus(bool on) { a1host::set_host_menus(on); }
+	int get_menu() const { return static_cast<int>(a1host::menu()); }
+	void menu_command(const String &command, const String &text, int value) { a1host::menu_command(utf8(command), utf8(text), value); }
+	int get_setting(const String &name) const { return a1host::setting(utf8(name)); }
+	int get_saved_games_serial() const { return a1host::saved_games_serial(); }
+	TypedArray<Dictionary> get_saved_games() const {
+		TypedArray<Dictionary> list;
+		for (const auto &save : a1host::saved_games()) {
+			Dictionary entry;
+			entry["path"] = String::utf8(save.path.c_str());
+			entry["name"] = String::utf8(save.name.c_str());
+			entry["level"] = String::utf8(save.level.c_str());
+			entry["time"] = String::utf8(save.time.c_str());
+			entry["played"] = String::utf8(save.played.c_str());
+			PackedByteArray map;
+			map.resize(save.map.size());
+			if (!save.map.empty()) std::memcpy(map.ptrw(), save.map.data(), save.map.size());
+			entry["map"] = map;
+			list.push_back(entry);
+		}
+		return list;
+	}
 	int get_state() const { return static_cast<int>(a1host::state()); }
 	bool is_editing_text() const { return a1host::text_input(); }
 	String take_alert() { return String::utf8(a1host::take_alert().c_str()); }

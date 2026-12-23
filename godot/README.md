@@ -19,6 +19,8 @@ starting the project in the editor, too. Without it the app asks for the files.
 - Windows: playable with keyboard and mouse
   (Ctrl+T switches to the touch controls, with the mouse as a finger)
 - Widescreen at 60 frames a second, with an analog touch stick
+- Menus made for touch, in the style of the iOS port (`project/game_menus.gd`);
+  `--classic-menus` shows Aleph One's own
 - Android (arm64, Android 9 or newer): playable with touch controls in an
   emulator; not yet tested on a phone. No gamepad support yet.
 
@@ -46,3 +48,8 @@ see `project/test_driver.gd`.
 ## Licence
 
 GPLv3 or later, as Aleph One; see `COPYING`.
+
+The menu pictures in `project/ui/` come from the
+[iOS port](https://github.com/TrajansRow/marathon-ios) and are copyright Bungie.
+`squarish_sans.ttf` is Squarish Sans CT by Tim Larson, under the SIL Open Font
+License.

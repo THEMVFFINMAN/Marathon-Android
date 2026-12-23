@@ -135,6 +135,7 @@ extern TP2PerfGlobals perf_globals;
 #include "screen_drawing.h"
 #ifdef A1_GODOT
 #include "a1_display.h"
+#include "a1_menu.h"
 #endif
 #include "SoundManager.h"
 #include "fades.h"
@@ -1133,6 +1134,9 @@ bool idle_game_state(uint64_t time)
 				case _display_main_menu:
 					/* Start the demo.. */
 					if(!environment_preferences->auto_play_demos ||
+#ifdef A1_GODOT
+					   a1host::host_menus() || // someone may be reading one
+#endif
 					   !begin_game(_demo, false))
 					{
 						/* This means that there was not a valid demo to play */
@@ -1461,6 +1465,15 @@ void do_menu_item_command(
 					switch (game_state.user)
 					{
 					case _single_player:
+#ifdef A1_GODOT
+						if (a1host::host_menus())
+						{
+							// The host shows its menu whenever the game is paused.
+							if (get_keyboard_controller_status()) pause_game();
+							else resume_game();
+							break;
+						}
+#endif
 					case _network_player:
 						show_ingame_menu();
 						break;
@@ -3814,6 +3827,11 @@ size_t should_restore_game_networked(FileSpecifier& file)
 	size_t theResult = saved_game_was_networked(file);
 	if (theResult != UNONE)
 		return theResult;
+#ifdef A1_GODOT
+	// The player already chose to load it from the host's menu.
+	if (a1host::host_menus() && dynamic_world->player_count == 1)
+		return 0;
+#endif
 	
         dialog d;
 
