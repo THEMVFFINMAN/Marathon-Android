@@ -554,6 +554,10 @@ std::string build_save_metadata(QuickSave& save)
 
 void create_updated_save(QuickSave& save)
 {
+#ifdef A1_GODOT
+	// Writing it again would make the damage look sound
+	if (!wad_file_is_intact(save.save_file)) return;
+#endif
 	// read data from existing save file
 	struct wad_header header;
 	struct wad_data *game_wad = NULL, *orig_meta_wad = NULL, *new_meta_wad;
@@ -621,6 +625,9 @@ void create_updated_save(QuickSave& save)
 							
 							if (write_wad_header(SaveFile, &header) && write_directorys(SaveFile, &header, entries))
 							{
+#ifdef A1_GODOT
+								calculate_and_store_wadfile_checksum(SaveFile);
+#endif
 							}
 						}
 						free_wad(new_meta_wad);
@@ -712,6 +719,18 @@ bool QuickSaveLoader::ParseQuickSave(FileSpecifier& file_name)
 {
 	struct wad_header header;
 	struct wad_data *wad;
+
+#ifdef A1_GODOT
+	if (!wad_file_is_intact(file_name))
+	{
+		// Show it, so that it does not just vanish and can be deleted
+		QuickSave Damaged = QuickSave();
+		Damaged.save_file = file_name;
+		Damaged.name = Damaged.level_name = "Damaged save";
+		QuickSaves::instance()->add(Damaged);
+		return true;
+	}
+#endif
 
 	OpenedFile file;
     if (file_name.Open(file))

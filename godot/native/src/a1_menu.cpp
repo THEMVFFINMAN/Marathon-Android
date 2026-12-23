@@ -120,6 +120,8 @@ void apply_settings() {
 }
 
 std::vector<uint8_t> read_map_image(FileSpecifier &save) {
+	if (!wad_file_is_intact(save))
+		return {};
 	std::vector<uint8_t> image;
 	OpenedFile file;
 	wad_header header;

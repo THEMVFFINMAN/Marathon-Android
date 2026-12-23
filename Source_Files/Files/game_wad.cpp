@@ -339,6 +339,9 @@ bool load_level_from_map(
 						free_wad(wad);
 					} else {
 						// error code has been set...
+#ifdef A1_GODOT
+						if (!error_pending()) set_game_error(gameError, errWadIndexOutOfRange);
+#endif
 					}
 				} else {
 					set_game_error(gameError, errWadIndexOutOfRange);
@@ -1236,6 +1239,15 @@ bool load_game_from_file(FileSpecifier& File, bool run_scripts)
 {
 	bool success= false;
 
+#ifdef A1_GODOT
+	// Damaged data would crash the game once it is running
+	if (!wad_file_is_intact(File))
+	{
+		set_game_error(gameError, errWadIndexOutOfRange);
+		return false;
+	}
+#endif
+
 	ResetPassedLua();
 	ResetLevelScript();
 
@@ -1287,6 +1299,18 @@ bool load_game_from_file(FileSpecifier& File, bool run_scripts)
 			set_game_error(SavedType,SavedError);
 		}
 	}
+#ifdef A1_GODOT
+	else
+	{
+		// Go back to the real map, or a new game would look for its levels in the save
+		short SavedType, SavedError = get_game_error(&SavedType);
+		if (found_map)
+			set_map_file(map_parent, false);
+		else
+			set_to_default_map();
+		set_game_error(SavedType,SavedError);
+	}
+#endif
 
 	return success;
 }
@@ -1500,6 +1524,9 @@ bool save_game_file(FileSpecifier& File, const std::string& metadata, const std:
 						
 								if (write_wad_header(SaveFile, &header) && write_directorys(SaveFile, &header, entries))
 								{
+#ifdef A1_GODOT
+									calculate_and_store_wadfile_checksum(SaveFile);
+#endif
 									/* We win. */
 									success= true;
 								}

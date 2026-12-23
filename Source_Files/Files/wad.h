@@ -201,6 +201,11 @@ bool write_wad_header(OpenedFile& OFile, struct wad_header *header);
 bool write_directorys(OpenedFile& OFile,  struct wad_header *header,
 	void *entries);
 void calculate_and_store_wadfile_checksum(OpenedFile& OFile);
+#ifdef A1_GODOT
+// False if the file does not match its stored checksum.
+// Files without one (saves from older versions) cannot be checked, and pass.
+bool wad_file_is_intact(FileSpecifier& File);
+#endif
 bool write_wad(OpenedFile& OFile, struct wad_header *file_header, 
 	struct wad_data *wad, int32 offset);
 

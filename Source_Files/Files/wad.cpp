@@ -80,6 +80,7 @@ Jan 25, 2002 (Br'fin (Jeremy Parsons)):
 
 #include <string.h>
 #include <stdlib.h>
+#include <vector>
 
 #include "wad.h"
 #include "tags.h"
@@ -652,6 +653,55 @@ void calculate_and_store_wadfile_checksum(OpenedFile& OFile)
 	write_wad_header(OFile, &header);
 }
 
+#ifdef A1_GODOT
+bool wad_file_is_intact(FileSpecifier& File)
+{
+	const int32 checksum_offset = 2 + 2 + MAXIMUM_WADFILE_NAME_LENGTH; // see pack_wad_header
+	OpenedFile OFile;
+	int32 length = 0;
+	if (!File.Open(OFile) || !OFile.GetLength(length) || length < SIZEOF_wad_header)
+		return false;
+
+	std::vector<uint8> data(length);
+	if (!read_from_file(OFile, 0, data.data(), length))
+		return false;
+
+	uint8 *S = data.data() + checksum_offset;
+	uint32 stored;
+	StreamToValue(S, stored);
+	if (stored == 0)
+		return true;
+
+	// It was calculated with its own field zeroed
+	memset(data.data() + checksum_offset, 0, sizeof(stored));
+	return calculate_data_crc(data.data(), length) == stored;
+}
+
+// The entries must stay inside the wad and fill it exactly
+static bool raw_wad_is_sound(struct wad_header *file_header, uint8 *wad, int32 length)
+{
+	const int64_t entry_header_size = get_entry_header_length(file_header);
+	if (entry_header_size < SIZEOF_old_entry_header)
+		return false;
+
+	int64_t total = 0, offset = 0;
+	do {
+		if (offset + entry_header_size > length)
+			return false;
+		entry_header header;
+		unpack_entry_header(wad + offset, &header, 1); // the buffer is padded for this
+		if (header.length < 0 || offset + entry_header_size + header.length > length)
+			return false;
+		total += entry_header_size + header.length;
+		if (total > length) // also stops loops
+			return false;
+		offset = static_cast<uint32>(header.next_offset);
+	} while (offset != 0);
+
+	return total == length;
+}
+#endif
+
 bool write_wad(
 	OpenedFile& OFile, 
 	struct wad_header *file_header,
@@ -1162,6 +1212,10 @@ static bool read_indexed_wad_from_file_into_buffer(
 		/* Read into it. */
 		if (entry.length > 0) {
 			success = read_from_file(OFile, entry.offset_to_start, buffer, entry.length);
+#ifdef A1_GODOT
+			if (!success || !raw_wad_is_sound(header, (uint8 *)buffer, entry.length))
+				return false;
+#endif
 
 			/* Veracity Check */
 			/* ! an error, it has a length non-zero and calculated != actual */
