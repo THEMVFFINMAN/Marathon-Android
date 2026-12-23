@@ -90,6 +90,9 @@ May 22, 2003 (Woody Zenfell):
 #include "preferences_widgets_sdl.h"
 #include "mouse.h"
 #include "joystick.h"
+#ifdef A1_GODOT
+#include "a1_display.h"
+#endif
 
 #include "Music.h"
 #include "HTTP.h"
@@ -1927,6 +1930,22 @@ public:
 	}
 };
 
+#ifdef A1_GODOT
+// 10% to 300%, in steps of 10%
+class w_touch_speed_slider : public w_slider {
+public:
+	w_touch_speed_slider(int percent) : w_slider(30, percent / 10 - 1) {
+		init_formatted_value();
+	}
+
+	int percent() { return (get_selection() + 1) * 10; }
+
+	virtual std::string formatted_value(void) {
+		return std::to_string((selection + 1) * 10) + "%";
+	}
+};
+#endif
+
 class w_deadzone_slider : public w_slider {
 public:
 	w_deadzone_slider(int num_items, int sel) : w_slider(num_items, sel) {
@@ -2928,6 +2947,12 @@ void controls_dialog(bool in_game)
 	w_toggle* auto_recenter_w = new w_toggle(!(input_preferences->modifiers & _inputmod_dont_auto_recenter));
 	look_options->dual_add(auto_recenter_w->label("Auto-Recenter View"), *d);
 	look_options->dual_add(auto_recenter_w, *d);
+
+#ifdef A1_GODOT
+	auto touch_speed_w = new w_touch_speed_slider(a1host::touch_look_speed());
+	look_options->dual_add(touch_speed_w->label("Touch Look Speed"), *d);
+	look_options->dual_add(touch_speed_w, *d);
+#endif
 	
 	look_options->add_row(new w_spacer(), true);
 	
@@ -3187,6 +3212,13 @@ void controls_dialog(bool in_game)
 
 		if (!(weapon_w->get_selection())) flags |= _inputmod_dont_switch_to_new_weapon;
 		if (!(auto_recenter_w->get_selection())) flags |= _inputmod_dont_auto_recenter;
+
+#ifdef A1_GODOT
+		if (touch_speed_w->percent() != a1host::touch_look_speed()) {
+			a1host::set_touch_look_speed(touch_speed_w->percent());
+			changed = true;
+		}
+#endif
 		
 		if (flags != input_preferences->modifiers) {
 			input_preferences->modifiers = flags;
@@ -4105,6 +4137,9 @@ InfoTree input_preferences_tree()
 	root.put_attr("modifiers", input_preferences->modifiers);
 	root.put_attr("sens_horizontal", input_preferences->sens_horizontal);
 	root.put_attr("sens_vertical", input_preferences->sens_vertical);
+#ifdef A1_GODOT
+	root.put_attr("touch_look_speed", a1host::touch_look_speed());
+#endif
 	root.put_attr("classic_vertical_aim", input_preferences->classic_vertical_aim);
 	root.put_attr("classic_aim_speed_limits", input_preferences->classic_aim_speed_limits);
 	root.put_attr("mouse_accel_type", input_preferences->mouse_accel_type);
@@ -4442,6 +4477,9 @@ static void default_input_preferences(input_preferences_data *preferences)
 
 	preferences->sens_horizontal = FIXED_ONE / 4;
 	preferences->sens_vertical = FIXED_ONE / 4;
+#ifdef A1_GODOT
+	a1host::set_touch_look_speed(100);
+#endif
 	preferences->mouse_accel_type = _mouse_accel_none;
 	preferences->mouse_accel_scale = 1.f;
 	preferences->raw_mouse_input = true;
@@ -5004,6 +5042,11 @@ void parse_input_preferences(InfoTree root, std::string version)
 	root.read_attr("sensitivity", input_preferences->sens_vertical);
 	root.read_attr("sens_horizontal", input_preferences->sens_horizontal);
 	root.read_attr("sens_vertical", input_preferences->sens_vertical);
+#ifdef A1_GODOT
+	int touch_look_speed = 100;
+	root.read_attr("touch_look_speed", touch_look_speed);
+	a1host::set_touch_look_speed(touch_look_speed);
+#endif
 	
 	if (!version.length() || version < "20181113")
 		input_preferences->classic_vertical_aim = true;

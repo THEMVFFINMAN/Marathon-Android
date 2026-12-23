@@ -7,7 +7,7 @@ extends Control
 
 const STICK_RADIUS := 95.0
 const STICK_DEAD_ZONE := 0.15
-const LOOK_SPEED := 1.1
+const LOOK_SPEED := 1.1 # times the "Touch Look Speed" setting
 const MARGIN := 24.0
 const STICK_REST_HEIGHT := 330.0
 const STICK := "STICK"
@@ -237,7 +237,7 @@ func _drag(finger: int, at: Vector2, relative: Vector2) -> void:
 		queue_redraw()
 	elif finger == _look_finger or (_held.has(finger) and _buttons[_held[finger]][5]):
 		# The engine takes whole steps; carry the remainder over.
-		_look_rest += relative * LOOK_SPEED
+		_look_rest += relative * LOOK_SPEED * engine.get_touch_look_speed()
 		var step := Vector2i(_look_rest)
 		_look_rest -= Vector2(step)
 		engine.send_mouse_motion(Vector2i.ZERO, step)

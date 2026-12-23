@@ -9,6 +9,7 @@
 #endif
 
 #include <SDL2/SDL.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -268,6 +269,11 @@ void set_showing_picture(bool showing) {
 }
 
 bool showing_picture() { return g_showing_picture; }
+
+static std::atomic<int> g_touch_look_speed{ 100 };
+
+void set_touch_look_speed(int percent) { g_touch_look_speed = std::clamp(percent, 10, 300); }
+int touch_look_speed() { return g_touch_look_speed; }
 
 void suspend() {
 	if (!g_running) return;

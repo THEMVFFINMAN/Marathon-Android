@@ -48,6 +48,7 @@ protected:
 		ClassDB::bind_method(D_METHOD("get_player_velocity"), &AlephOneEngine::get_player_velocity);
 		ClassDB::bind_method(D_METHOD("get_state"), &AlephOneEngine::get_state);
 		ClassDB::bind_method(D_METHOD("is_showing_picture"), &AlephOneEngine::is_showing_picture);
+		ClassDB::bind_method(D_METHOD("get_touch_look_speed"), &AlephOneEngine::get_touch_look_speed);
 		ClassDB::bind_method(D_METHOD("is_editing_text"), &AlephOneEngine::is_editing_text);
 		ClassDB::bind_method(D_METHOD("take_alert"), &AlephOneEngine::take_alert);
 		ClassDB::bind_method(D_METHOD("suspend"), &AlephOneEngine::suspend);
@@ -112,6 +113,7 @@ public:
 		return Vector2(v.side, -v.forward);
 	}
 	bool is_showing_picture() const { return a1host::showing_picture(); }
+	double get_touch_look_speed() const { return a1host::touch_look_speed() / 100.0; } // 1 is normal
 	int get_state() const { return static_cast<int>(a1host::state()); }
 	bool is_editing_text() const { return a1host::text_input(); }
 	String take_alert() { return String::utf8(a1host::take_alert().c_str()); }
