@@ -79,6 +79,7 @@ Feb 20, 2002 (Woody Zenfell):
 #include "cseries.h"
 #ifdef A1_GODOT
 #include "a1_host.h"
+#include "a1_hints.h"
 #endif
 #include <string.h>
 #include <stdlib.h>
@@ -1373,7 +1374,7 @@ uint32 parse_keymap(void)
 		
       
 #ifdef A1_GODOT
-      flags = a1host_move(flags);
+      flags = a1host_auto_fire(a1host_move(flags));
 #endif
       if (player_in_terminal_mode(local_player_index))
 	flags = build_terminal_action_flags((char *)key_map);

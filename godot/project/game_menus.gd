@@ -17,7 +17,13 @@ const TOUCH_HELP := [
 	["NEXT and PREV", "Change weapon."],
 	["MAP", "Shows the map, with + and - to zoom. Press it again to go back."],
 	["In a terminal", "NEXT and BACK turn the pages. EXIT leaves."],
+	["More", "Preferences, then TOUCH, has tap to fire, auto-fire and tilt aiming."],
 	["Move the buttons", "Pause, then REARRANGE BUTTONS."],
+]
+const TOUCH_SWITCHES := [ # label, option, what it does
+	["Tap to fire", "tap_fire", "Tap the right side to shoot once. Tap, then touch and hold, to keep shooting."],
+	["Auto-fire", "auto_fire", "Shoots by itself while an enemy is in your sights."],
+	["Tilt to aim", "tilt", "Turn the phone to look around. Needs a phone with a gyroscope."],
 ]
 const KEYBOARD_HELP := [
 	["Move", "W A S D. Hold Ctrl to run."],
@@ -120,6 +126,7 @@ func open(page: String) -> void:
 		"new": _build_new()
 		"load": _build_load()
 		"settings": _build_settings()
+		"touch": _build_touch()
 		"help": _build_help()
 		"about": _build_about()
 		"pause": _build_pause()
@@ -133,6 +140,8 @@ func back() -> void:
 		_command("resume")
 	elif _page == "settings":
 		_leave_settings()
+	elif _page == "touch":
+		_leave_touch()
 	elif _page != "main" and _content:
 		_home()
 
@@ -300,11 +309,47 @@ func _build_settings() -> void:
 	var end := _row(page, 36)
 	_add_word(end, Word.new("ACCEPT", "accept", 48), _leave_settings)
 	if touch.enabled:
-		_add_word(end, Word.new("REARRANGE", "rearrange", 42), touch.open_editor)
+		_add_word(end, Word.new("TOUCH", "", 48), func() -> void:
+			engine.menu_command("apply")
+			open("touch"))
 	if _menu == AlephOneEngine.MENU_MAIN:
 		_add_word(end, Word.new("MORE", "", 48), func() -> void:
 			engine.menu_command("apply")
 			_command("classic"))
+
+
+func _build_touch() -> void:
+	var options := touch.options
+	var page := _column(_content, 8)
+	_heading(page, "Touch controls")
+	var row := _row(page, 48)
+	row.size_flags_vertical = SIZE_EXPAND_FILL
+	var left := _column(row, 4)
+	var right := _column(row, 10)
+	for column: Control in [left, right]:
+		column.size_flags_horizontal = SIZE_EXPAND_FILL
+	for line: Array in TOUCH_SWITCHES:
+		var switch := MenuParts.Switch.new(line[0], options.is_on(line[1]))
+		switch.toggled.connect(func(on: bool) -> void: options.change(line[1], int(on)))
+		left.add_child(switch)
+		var words := _text(left, line[2], 19)
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var percent := func(value: int) -> String: return "%d%%" % value
+	_add_slider(right, "Touch look speed", "look_speed", 10, 300, 10, percent)
+	var speed := MenuParts.ValueSlider.new("Tilt speed", 20, 300, 10, options.value("tilt_speed"), percent)
+	speed.changed.connect(func(value: int) -> void: options.change("tilt_speed", value))
+	right.add_child(speed)
+	var end := _row(page, 36)
+	_add_word(end, Word.new("BACK", "back", 46), _leave_touch)
+	_add_word(end, Word.new("REARRANGE", "rearrange", 42), func() -> void:
+		options.save()
+		touch.open_editor())
+
+
+func _leave_touch() -> void:
+	touch.options.save()
+	engine.menu_command("apply")
+	open("settings")
 
 
 func _add_slider(parent: Control, text: String, setting: String, from: int, to: int, by: int, words: Callable) -> void:

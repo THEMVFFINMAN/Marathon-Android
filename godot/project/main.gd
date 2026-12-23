@@ -68,6 +68,7 @@ func _ready() -> void:
 	_touch.engine = _engine
 	if _options.has("user"):
 		_touch.layout.path = String(_options["user"]).path_join("controls.cfg")
+		_touch.options.path = String(_options["user"]).path_join("touch.cfg")
 	if not _options.has("classic-menus"):
 		_engine.set_host_menus(true)
 		_touch.offer_editor = false

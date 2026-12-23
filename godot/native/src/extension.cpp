@@ -65,6 +65,7 @@ protected:
 		ClassDB::bind_method(D_METHOD("get_saved_games"), &AlephOneEngine::get_saved_games);
 		ClassDB::bind_method(D_METHOD("get_saved_games_serial"), &AlephOneEngine::get_saved_games_serial);
 		ClassDB::bind_method(D_METHOD("get_use_target"), &AlephOneEngine::get_use_target);
+		ClassDB::bind_method(D_METHOD("set_auto_fire", "on"), &AlephOneEngine::set_auto_fire);
 		ClassDB::bind_method(D_METHOD("is_map_open"), &AlephOneEngine::is_map_open);
 		BIND_CONSTANT(USE_NOTHING);
 		BIND_CONSTANT(USE_DOOR);
@@ -136,6 +137,7 @@ public:
 		return Vector2(v.side, -v.forward);
 	}
 	int get_use_target() const { return static_cast<int>(a1host::use_target()); }
+	void set_auto_fire(bool on) { a1host::set_auto_fire(on); }
 	bool is_map_open() const { return a1host::map_open(); }
 	bool is_showing_picture() const { return a1host::showing_picture(); }
 	double get_touch_look_speed() const { return a1host::touch_look_speed() / 100.0; } // 1 is normal

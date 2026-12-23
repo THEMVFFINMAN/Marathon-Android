@@ -2256,6 +2256,19 @@ static short get_monster_attitude(
 	return attitude;
 }
 
+#ifdef A1_GODOT
+// Whether a monster is fair game for shots the player did not ask for. People
+// and their drones never are: Marathon's own data has its civilians and the
+// player down as enemies of everyone, so attitudes alone do not show it.
+bool a1host_is_hostile(short player_monster_index, short monster_index)
+{
+	const monster_data *monster = get_monster_data(monster_index);
+	const int32 people = _class_player | _class_human_civilian | _class_madd; // the same in both games
+	return !MONSTER_IS_DYING(monster) && !(get_monster_definition(monster->type)->_class & people) &&
+		get_monster_attitude(monster_index, player_monster_index) == _hostile;
+}
+#endif
+
 /* find_closest_appropriate_target() tries to do just that.  it is a little broken in that it
 	treats all monsters in a given polygon as if they were the same distance away, which could
 	result in strange behavior.  the assumption is that if there is a more accessable hostile monster

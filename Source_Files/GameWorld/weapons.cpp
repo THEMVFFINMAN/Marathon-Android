@@ -1967,6 +1967,15 @@ static void fire_weapon(
 	}
 }
 
+#ifdef A1_GODOT
+// What the first trigger of the player's weapon shoots, or NONE
+short a1host_projectile_in_hand(short player_index)
+{
+	if (get_player_weapon_data(player_index)->current_weapon == NONE) return NONE;
+	return get_player_trigger_definition(player_index, _primary_weapon)->projectile_type;
+}
+#endif
+
 struct weapon_definition *get_current_weapon_definition(
 	short player_index)
 {

@@ -132,6 +132,11 @@ func _run(parts: PackedStringArray) -> void:
 			get_parent()._menus.describe()
 		"controls":
 			_print_controls(get_parent()._touch)
+		"tilt": # turns the phone by <right> <up> degrees over <seconds>
+			var turn := Vector3(deg_to_rad(float(parts[3])), -deg_to_rad(float(parts[2])), 0)
+			for i in 30:
+				get_parent()._touch.tilt(turn / float(parts[4]), float(parts[4]) / 30.0)
+				await get_tree().process_frame
 		"speed":
 			var low := _speeds[0]
 			var high := _speeds[0]

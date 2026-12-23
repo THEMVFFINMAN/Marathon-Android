@@ -15,6 +15,7 @@ const EDIT_BUTTON := Rect2(24, -84, 230, 60) # from the bottom left
 
 var engine: AlephOneEngine
 var layout := ControlLayout.new()
+var options := TouchOptions.new()
 var editor: LayoutEditor
 var offer_editor := true # a button in menus that opens it
 var enabled := true:
@@ -42,6 +43,12 @@ const ZOOM_BUTTONS := [
 	["+", Scancodes.EQUALS, Vector2.ZERO, Vector2(1, 0), 38.0, false],
 	["-", Scancodes.MINUS, Vector2.ZERO, Vector2(2, 0), 38.0, false],
 ]
+const TAP_TIME := 200 # milliseconds; a longer touch is not a tap
+const TAP_TRAVEL := 18.0 # nor is one that slides further than this
+const TAP_AGAIN := 300 # milliseconds in which a second touch keeps firing
+const TAP_SHOT := 80 # milliseconds the trigger is held for a tap
+const DEGREES_PER_STEP := 0.3516 # the engine's turn for one step of look input
+const TILT_NOISE := 0.02 # radians a second; a phone lying still reports this much
 const USE := "USE"
 const USE_LINGER := 0.25 # seconds it stays after its target is gone, so it does not flicker
 const USE_LABELS := {
@@ -70,12 +77,19 @@ var _stick_origin := Vector2.ZERO
 var _stick_at := Vector2.ZERO
 var _look_finger := -1
 var _look_rest := Vector2.ZERO
+var _look_since := 0 # when the looking finger came down
+var _look_travel := 0.0
+var _look_fires := false # it came down right after a tap, and keeps firing
+var _tapped_at := -TAP_AGAIN
+var _tap_ends := 0 # when to let go of the trigger after a tap, or 0
+var _tilt_rest := Vector2.ZERO
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	layout.load_saved()
+	options.load_saved()
 
 
 func _process(delta: float) -> void:
@@ -86,6 +100,11 @@ func _process(delta: float) -> void:
 	if state == _state and picture == _picture:
 		if state == AlephOneEngine.STATE_PLAYING:
 			_update_hints(delta)
+			if _tap_ends and Time.get_ticks_msec() >= _tap_ends:
+				_tap_ends = 0
+				_fire(false)
+			if enabled and options.is_on("tilt"):
+				tilt(Input.get_gyroscope(), delta)
 		return
 	_release_all()
 	_state = state
@@ -104,6 +123,7 @@ func _process(delta: float) -> void:
 ## Shows the USE button only when it would do something, and the zoom buttons
 ## only with the map.
 func _update_hints(delta: float) -> void:
+	engine.set_auto_fire(enabled and options.is_on("auto_fire"))
 	var use := engine.get_use_target()
 	_use_lost = 0.0 if use != AlephOneEngine.USE_NOTHING else _use_lost + delta
 	if use != _use and (use != AlephOneEngine.USE_NOTHING or _use_lost >= USE_LINGER):
@@ -294,6 +314,35 @@ func _press(finger: int, at: Vector2) -> void:
 			queue_redraw()
 	elif _look_finger < 0:
 		_look_finger = finger
+		_look_since = Time.get_ticks_msec()
+		_look_travel = 0.0
+		if options.is_on("tap_fire") and _look_since - _tapped_at <= TAP_AGAIN:
+			_look_fires = true
+			_tap_ends = 0
+			_fire(true)
+
+
+## The trigger for taps. The FIRE button holds the same key, and wins.
+func _fire(on: bool) -> void:
+	for index: int in _held.values():
+		if _buttons[index][1] == Scancodes.SPACE:
+			return
+	engine.send_key(Scancodes.SPACE, on)
+
+
+## Aims by turning the phone. Takes radians a second around the screen's axes:
+## x to the right, y up.
+func tilt(rate: Vector3, delta: float) -> void:
+	var turn := Vector2(-rate.y, -rate.x)
+	if turn.length() < TILT_NOISE:
+		return
+	if engine.get_setting("invert_look") > 0:
+		turn.y = -turn.y # that is for fingers; tilting is always the way the phone points
+	_tilt_rest += turn * rad_to_deg(delta) / DEGREES_PER_STEP * options.value("tilt_speed") / 100.0
+	var step := Vector2i(_tilt_rest)
+	if step != Vector2i.ZERO:
+		_tilt_rest -= Vector2(step)
+		engine.send_mouse_motion(Vector2i.ZERO, step)
 
 
 func _drag(finger: int, at: Vector2, relative: Vector2) -> void:
@@ -302,6 +351,8 @@ func _drag(finger: int, at: Vector2, relative: Vector2) -> void:
 		_update_stick()
 		queue_redraw()
 	elif finger == _look_finger or (_held.has(finger) and _buttons[_held[finger]][5]):
+		if finger == _look_finger:
+			_look_travel += relative.length()
 		# The engine takes whole steps; carry the remainder over.
 		_look_rest += relative * LOOK_SPEED * engine.get_touch_look_speed()
 		var step := Vector2i(_look_rest)
@@ -311,17 +362,33 @@ func _drag(finger: int, at: Vector2, relative: Vector2) -> void:
 
 func _release(finger: int) -> void:
 	if _held.has(finger):
-		engine.send_key(_buttons[_held[finger]][1], false)
+		var code: int = _buttons[_held[finger]][1]
 		_held.erase(finger)
+		if code != Scancodes.SPACE or not (_look_fires or _tap_ends):
+			engine.send_key(code, false)
 	if finger == _stick_finger:
 		_stick_finger = -1
 		_update_stick()
 	if finger == _look_finger:
 		_look_finger = -1
+		var now := Time.get_ticks_msec()
+		if _look_fires:
+			_look_fires = false
+			_fire(false)
+		elif options.is_on("tap_fire") and now - _look_since <= TAP_TIME and _look_travel <= TAP_TRAVEL:
+			_tapped_at = now
+			_tap_ends = now + TAP_SHOT
+			_fire(true)
 	queue_redraw()
 
 
 func _release_all() -> void:
+	if engine and (_look_fires or _tap_ends):
+		engine.send_key(Scancodes.SPACE, false)
+	_look_fires = false
+	_tap_ends = 0
+	_tapped_at = -TAP_AGAIN
+	_tilt_rest = Vector2.ZERO
 	for finger in _held.keys():
 		_release(finger)
 	_stick_finger = -1
