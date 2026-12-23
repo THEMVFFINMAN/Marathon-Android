@@ -64,6 +64,8 @@ protected:
 		ClassDB::bind_method(D_METHOD("get_setting", "name"), &AlephOneEngine::get_setting);
 		ClassDB::bind_method(D_METHOD("get_saved_games"), &AlephOneEngine::get_saved_games);
 		ClassDB::bind_method(D_METHOD("get_saved_games_serial"), &AlephOneEngine::get_saved_games_serial);
+		ClassDB::bind_method(D_METHOD("get_levels"), &AlephOneEngine::get_levels);
+		ClassDB::bind_method(D_METHOD("get_levels_serial"), &AlephOneEngine::get_levels_serial);
 		ClassDB::bind_method(D_METHOD("get_use_target"), &AlephOneEngine::get_use_target);
 		ClassDB::bind_method(D_METHOD("set_auto_fire", "on"), &AlephOneEngine::set_auto_fire);
 		ClassDB::bind_method(D_METHOD("is_map_open"), &AlephOneEngine::is_map_open);
@@ -147,6 +149,18 @@ public:
 	void menu_command(const String &command, const String &text, int value) { a1host::menu_command(utf8(command), utf8(text), value); }
 	int get_setting(const String &name) const { return a1host::setting(utf8(name)); }
 	int get_saved_games_serial() const { return a1host::saved_games_serial(); }
+	int get_levels_serial() const { return a1host::levels_serial(); }
+	TypedArray<Dictionary> get_levels() const {
+		TypedArray<Dictionary> list;
+		for (const auto &level : a1host::levels()) {
+			Dictionary entry;
+			entry["number"] = level.number;
+			entry["name"] = String::utf8(level.name.c_str());
+			entry["reached"] = level.reached;
+			list.push_back(entry);
+		}
+		return list;
+	}
 	TypedArray<Dictionary> get_saved_games() const {
 		TypedArray<Dictionary> list;
 		for (const auto &save : a1host::saved_games()) {

@@ -12,7 +12,7 @@ const DIFFICULTIES := [["EASY", "easy", 1], ["NORMAL", "normal", 2],
 const TOUCH_HELP := [
 	["Move", "Touch the left half and slide. A light push walks, a full push runs."],
 	["Look", "Slide on the right half. Look speed is in Preferences."],
-	["FIRE and ALT", "The two triggers. Slide from either one to aim while firing."],
+	["FIRE and ALT", "The two triggers, and BOTH for the two together. Slide from any of them to aim while firing."],
 	["USE", "Appears when there is something to use, and says what: DOOR, SWITCH, READ, SAVE or CHARGE."],
 	["NEXT and PREV", "Change weapon."],
 	["MAP", "Shows the map, with + and - to zoom. Press it again to go back."],
@@ -22,8 +22,28 @@ const TOUCH_HELP := [
 ]
 const TOUCH_SWITCHES := [ # label, option, what it does
 	["Tap to fire", "tap_fire", "Tap the right side to shoot once. Tap, then touch and hold, to keep shooting."],
+	["High taps use ALT", "high_taps", "With tap to fire: taps on the upper part of the screen pull the second trigger."],
 	["Auto-fire", "auto_fire", "Shoots by itself while an enemy is in your sights."],
+	["Lift to use", "lift_use", "Letting go of the stick opens the door or works the switch in front of you."],
 	["Tilt to aim", "tilt", "Turn the phone to look around. Needs a phone with a gyroscope."],
+]
+const PAD_HELP := [
+	["Move", "Left stick. A light push walks, a full push runs."],
+	["Look", "Right stick. Look speed is in Preferences."],
+	["Fire", "Right trigger, and left trigger for the second one. Right bumper pulls both."],
+	["Use", "A (bottom button) opens doors, works switches and saves at pattern buffers."],
+	["Weapons", "B and Y, or left and right on the D-pad."],
+	["Map", "X. Up and down on the D-pad zoom."],
+	["Pause", "Start"],
+	["In a terminal", "A goes on, D-pad up goes back, B leaves."],
+	["Touch controls", "Touch the screen to bring them back."],
+]
+const CHEATS := [ # label, cheat, what it says afterwards
+	["FULL SHIELDS", "shields", "Triple shields and full oxygen."],
+	["AMMO", "ammo", "Ammunition for every weapon."],
+	["ALL WEAPONS", "weapons", "Every weapon."],
+	["INVINCIBLE", "invincible", "Nothing hurts you for a while."],
+	["SAVE GAME", "save", "The game is saved."],
 ]
 const KEYBOARD_HELP := [
 	["Move", "W A S D. Hold Ctrl to run."],
@@ -57,6 +77,9 @@ var _question: Control
 var _on_yes: Callable
 var _cover_until := 0 # keeps the engine's own menu out of sight while a game starts
 var _saves_shown := -1
+var _levels_shown := -1
+var _cursor: Control # what a game controller is on, or null
+var _marker := Panel.new()
 var _chosen: MenuParts.SaveRow
 
 
@@ -66,6 +89,15 @@ func _ready() -> void:
 	theme = Theme.new()
 	theme.default_font = load("res://ui/squarish_sans.ttf")
 	theme.default_font_size = 24
+	var frame := StyleBoxFlat.new()
+	frame.bg_color = Color(MenuParts.LINE, 0.12)
+	frame.border_color = MenuParts.LINE
+	frame.set_border_width_all(3)
+	frame.set_corner_radius_all(8)
+	_marker.add_theme_stylebox_override("panel", frame)
+	_marker.mouse_filter = MOUSE_FILTER_IGNORE
+	_marker.hide()
+	add_child(_marker)
 	hide()
 
 
@@ -85,6 +117,9 @@ func _process(_delta: float) -> void:
 	visible = (menu != AlephOneEngine.MENU_NONE or _cover_until > 0) and not touch.editor
 	if _page == "load" and engine.get_saved_games_serial() != _saves_shown:
 		open("load")
+	elif _page == "new" and engine.get_levels_serial() != _levels_shown:
+		open("new")
+	_place_marker()
 
 
 func _draw() -> void:
@@ -127,6 +162,8 @@ func open(page: String) -> void:
 		"load": _build_load()
 		"settings": _build_settings()
 		"touch": _build_touch()
+		"screen": _build_screen()
+		"cheats": _build_cheats()
 		"help": _build_help()
 		"about": _build_about()
 		"pause": _build_pause()
@@ -140,8 +177,8 @@ func back() -> void:
 		_command("resume")
 	elif _page == "settings":
 		_leave_settings()
-	elif _page == "touch":
-		_leave_touch()
+	elif _page in ["touch", "screen", "cheats"]:
+		_leave_subpage()
 	elif _page != "main" and _content:
 		_home()
 
@@ -215,7 +252,9 @@ func _build_main() -> void:
 	row.size_flags_vertical = SIZE_EXPAND_FILL
 	var left := _column(row, 8)
 	left.size_flags_horizontal = SIZE_EXPAND_FILL
-	_add_word(left, Word.new("NEW GAME", "new_game", 52, 1), open.bind("new"))
+	_add_word(left, Word.new("NEW GAME", "new_game", 52, 1), func() -> void:
+		engine.menu_command("levels")
+		open("new"))
 	_add_word(left, Word.new("CONTINUE", "continue", 52, 1), _open_saves)
 	_add_word(left, Word.new("JOIN", "join", 40, 1), _command.bind("join"))
 	_add_word(left, Word.new("GATHER", "gather", 40, 1), _command.bind("gather"))
@@ -232,8 +271,20 @@ func _build_main() -> void:
 func _build_new() -> void:
 	var page := _column(_content, 12)
 	_heading(page, "Choose a difficulty")
+	_levels_shown = engine.get_levels_serial()
+	var levels: Array = engine.get_levels().filter(func(level: Dictionary) -> bool:
+		return level.reached or touch.options.is_on("all_levels"))
+	var start: MenuParts.ValueSlider # left out when there is nothing to choose
+	if levels.size() > 1:
+		start = MenuParts.ValueSlider.new("Start on", 0, levels.size() - 1, 1, 0,
+				func(index: int) -> String: return levels[index].name)
 	for difficulty: Array in DIFFICULTIES:
-		_add_word(page, Word.new(difficulty[0], difficulty[1], 60), _command.bind("new", "", difficulty[2]))
+		_add_word(page, Word.new(difficulty[0], difficulty[1], 56), func() -> void:
+			_command("new", str(levels[start.value].number) if start else "0", difficulty[2]))
+	if start:
+		start.custom_minimum_size.x = 640
+		start.size_flags_horizontal = SIZE_SHRINK_CENTER
+		page.add_child(start)
 	_add_word(page, Word.new("BACK", "back", 46), _home)
 
 
@@ -277,6 +328,7 @@ func _build_load() -> void:
 	var side := _column(row, 18)
 	if _chosen:
 		_add_word(side, Word.new("LOAD", "load", 56), func() -> void: _command("load", _chosen.save.path))
+		_add_word(side, Word.new("DUPLICATE", "duplicate", 46), func() -> void: engine.menu_command("duplicate", _chosen.save.path))
 		_add_word(side, Word.new("DELETE", "delete", 46), _ask_delete)
 	_add_word(side, Word.new("BACK", "back", 46), _home)
 
@@ -297,21 +349,21 @@ func _build_settings() -> void:
 	for column: Control in [left, right]:
 		column.size_flags_horizontal = SIZE_EXPAND_FILL
 	var percent := func(value: int) -> String: return "%d%%" % value
-	_add_slider(left, "Touch look speed", "look_speed", 10, 300, 10, percent)
+	_add_slider(left, "Look speed", "look_speed", 10, 300, 10, percent)
+	_add_option_slider(left, "Up and down, compared to that", "look_up", 20, 200, percent)
 	_add_slider(left, "Sound", "sound", 0, 20, 1, func(value: int) -> String: return "%d%%" % (value * 5))
 	_add_slider(left, "Music", "music", 0, 40, 1, func(value: int) -> String: return "%d%%" % roundi(value * 2.5))
 	_add_slider(left, "Brightness", "brightness", 0, 7, 1, func(value: int) -> String: return "%d of 8" % (value + 1))
-	_add_switch(right, "Smooth motion (60 fps)", "smooth")
-	_add_switch(right, "Wider view", "wide_view")
+	_add_switch(right, "Crosshairs", "crosshairs")
 	_add_switch(right, "Invert up and down", "invert_look")
 	_add_switch(right, "Level the view when moving", "auto_recenter")
 	_add_switch(right, "Switch to new weapons", "auto_switch")
 	var end := _row(page, 36)
 	_add_word(end, Word.new("ACCEPT", "accept", 48), _leave_settings)
+	_add_word(end, Word.new("SCREEN", "", 48), _open_subpage.bind("screen"))
 	if touch.enabled:
-		_add_word(end, Word.new("TOUCH", "", 48), func() -> void:
-			engine.menu_command("apply")
-			open("touch"))
+		_add_word(end, Word.new("TOUCH", "", 48), _open_subpage.bind("touch"))
+	_add_word(end, Word.new("CHEATS", "", 48), _open_subpage.bind("cheats"))
 	if _menu == AlephOneEngine.MENU_MAIN:
 		_add_word(end, Word.new("MORE", "", 48), func() -> void:
 			engine.menu_command("apply")
@@ -328,28 +380,85 @@ func _build_touch() -> void:
 	var right := _column(row, 10)
 	for column: Control in [left, right]:
 		column.size_flags_horizontal = SIZE_EXPAND_FILL
-	for line: Array in TOUCH_SWITCHES:
-		var switch := MenuParts.Switch.new(line[0], options.is_on(line[1]))
-		switch.toggled.connect(func(on: bool) -> void: options.change(line[1], int(on)))
-		left.add_child(switch)
-		var words := _text(left, line[2], 19)
-		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var percent := func(value: int) -> String: return "%d%%" % value
-	_add_slider(right, "Touch look speed", "look_speed", 10, 300, 10, percent)
-	var speed := MenuParts.ValueSlider.new("Tilt speed", 20, 300, 10, options.value("tilt_speed"), percent)
-	speed.changed.connect(func(value: int) -> void: options.change("tilt_speed", value))
-	right.add_child(speed)
+	for i in TOUCH_SWITCHES.size():
+		var line: Array = TOUCH_SWITCHES[i]
+		_add_option(left if i < 3 else right, line[0], line[1], line[2])
+	_add_option_slider(right, "Tilt speed", "tilt_speed", 20, 300, func(value: int) -> String: return "%d%%" % value)
 	var end := _row(page, 36)
-	_add_word(end, Word.new("BACK", "back", 46), _leave_touch)
+	_add_word(end, Word.new("BACK", "back", 46), _leave_subpage)
 	_add_word(end, Word.new("REARRANGE", "rearrange", 42), func() -> void:
 		options.save()
 		touch.open_editor())
 
 
-func _leave_touch() -> void:
+func _build_screen() -> void:
+	var page := _column(_content, 8)
+	_heading(page, "Screen")
+	var column := _column(page, 8)
+	column.size_flags_vertical = SIZE_EXPAND_FILL
+	column.size_flags_horizontal = SIZE_SHRINK_CENTER
+	column.custom_minimum_size.x = size.x * 0.6
+	if engine.get_setting("hd_textures") >= 0:
+		_add_switch(column, "HD textures", "hd_textures")
+		_explain(column, "Sharper walls, floors and skies. Turn it off if the game slows down.")
+	_add_switch(column, "Smooth motion (60 fps)", "smooth")
+	_add_switch(column, "Wider view", "wide_view")
+	_add_option(column, "Show frame rate", "show_fps")
+	_add_word(page, Word.new("BACK", "back", 46), _leave_subpage)
+
+
+func _build_cheats() -> void:
+	var page := _column(_content, 6)
+	_heading(page, "Cheats")
+	var column := _column(page, 4)
+	column.size_flags_vertical = SIZE_EXPAND_FILL
+	if engine.get_setting("can_cheat") > 0:
+		var said := Label.new()
+		for line: Array in CHEATS:
+			_add_word(column, Word.new(line[0], "", 54), func() -> void:
+				engine.menu_command("cheat", line[1])
+				said.text = line[2])
+		said.add_theme_color_override("font_color", MenuParts.PALE)
+		said.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		column.add_child(said)
+	else:
+		_text(column, "Shields, ammo, weapons and saving anywhere are here\nwhen you pause a game you are playing alone.").horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var levels := _add_option(column, "New games can start on any level", "all_levels")
+		levels.custom_minimum_size.x = 640
+		levels.size_flags_horizontal = SIZE_SHRINK_CENTER
+	_add_word(page, Word.new("BACK", "back", 46), _leave_subpage)
+
+
+func _open_subpage(page: String) -> void:
+	touch.options.save()
+	engine.menu_command("apply")
+	open(page)
+
+
+func _leave_subpage() -> void:
 	touch.options.save()
 	engine.menu_command("apply")
 	open("settings")
+
+
+func _explain(parent: Control, words: String) -> void:
+	_text(parent, words, 19).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+## A switch for one of the choices the engine does not keep.
+func _add_option(parent: Control, text: String, option: String, words := "") -> MenuParts.Switch:
+	var switch := MenuParts.Switch.new(text, touch.options.is_on(option))
+	switch.toggled.connect(func(on: bool) -> void: touch.options.change(option, int(on)))
+	parent.add_child(switch)
+	if words:
+		_explain(parent, words)
+	return switch
+
+
+func _add_option_slider(parent: Control, text: String, option: String, from: int, to: int, words: Callable) -> void:
+	var slider := MenuParts.ValueSlider.new(text, from, to, 10, touch.options.value(option), words)
+	slider.changed.connect(func(value: int) -> void: touch.options.change(option, value))
+	parent.add_child(slider)
 
 
 func _add_slider(parent: Control, text: String, setting: String, from: int, to: int, by: int, words: Callable) -> void:
@@ -365,6 +474,7 @@ func _add_switch(parent: Control, text: String, setting: String) -> void:
 
 
 func _leave_settings() -> void:
+	touch.options.save()
 	engine.menu_command("apply")
 	_home()
 
@@ -378,7 +488,7 @@ func _build_help() -> void:
 	grid.add_theme_constant_override("h_separation", 28)
 	grid.add_theme_constant_override("v_separation", 12)
 	page.add_child(grid)
-	for line: Array in TOUCH_HELP if touch.enabled else KEYBOARD_HELP:
+	for line: Array in PAD_HELP if touch.pad_in_use else TOUCH_HELP if touch.enabled else KEYBOARD_HELP:
 		_text(grid, line[0], 24, MenuParts.GREEN)
 		var words := _text(grid, line[1], 22)
 		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -435,6 +545,60 @@ func _answer(yes: bool) -> void:
 	_question = null
 	if yes:
 		_on_yes.call()
+
+
+# --- game controllers
+
+func pad_move(way: Vector2i) -> void:
+	var items := _items()
+	if items.is_empty():
+		return
+	if not is_instance_valid(_cursor) or _cursor not in items:
+		_cursor = items[0]
+		return
+	if _cursor is MenuParts.ValueSlider and way.x:
+		_cursor.nudge(way.x)
+		return
+	var from := _cursor.get_global_rect()
+	var best := INF
+	var found: Control
+	for item in items:
+		var gap := item.get_global_rect().get_center() - from.get_center()
+		var ahead := gap.dot(way)
+		var aside := absf(gap.dot(Vector2(way.y, way.x)))
+		if item != _cursor and ahead > 8.0 and ahead + aside * 2.0 < best:
+			best = ahead + aside * 2.0
+			found = item
+	if not found:
+		return
+	_cursor = found
+	if found is MenuParts.SaveRow:
+		found.button_pressed = true
+		_chosen = found
+		(found.get_parent().get_parent() as ScrollContainer).ensure_control_visible(found)
+
+
+func pad_press() -> void:
+	if not is_instance_valid(_cursor) or _cursor not in _items():
+		pad_move(Vector2i.DOWN)
+	elif _cursor is MenuParts.Switch:
+		_cursor.button_pressed = not _cursor.button_pressed
+	elif _cursor is MenuParts.SaveRow:
+		_command("load", _chosen.save.path)
+	elif _cursor is BaseButton:
+		_cursor.pressed.emit()
+
+
+func _place_marker() -> void:
+	var shown := touch.pad_in_use and visible
+	if shown and (not is_instance_valid(_cursor) or not _cursor.is_visible_in_tree()):
+		var items := _items()
+		_cursor = null if items.is_empty() else items[0]
+	_marker.visible = shown and is_instance_valid(_cursor)
+	if _marker.visible:
+		move_child(_marker, -1)
+		_marker.position = _cursor.global_position - global_position
+		_marker.size = _cursor.size
 
 
 # --- for tests

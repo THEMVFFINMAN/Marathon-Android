@@ -1,14 +1,20 @@
 class_name TouchOptions
 extends RefCounted
-## The player's choices for the touch controls. The optional ones start off.
+## The player's choices for the controls and other things the engine does not
+## keep. The optional ones start off.
 
 const DEFAULT_PATH := "user://touch.cfg"
 const SECTION := "touch"
 const DEFAULTS := {
 	"tap_fire": 0,
+	"high_taps": 0,
+	"lift_use": 0,
 	"auto_fire": 0,
 	"tilt": 0,
 	"tilt_speed": 100, # percent; at 100 the view turns exactly as far as the phone
+	"look_up": 100, # percent of the look speed, for looking up and down
+	"show_fps": 0,
+	"all_levels": 0, # offer every level for a new game, not just those reached
 }
 
 var path := DEFAULT_PATH

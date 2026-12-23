@@ -1,12 +1,16 @@
 """Packs the data files an exported build carries.
 
-usage: pack_data.py [game data folder]
+usage: pack_data.py [game data folder [HD texture zip]]
 
 Always packs Aleph One's own data. Given a game data folder, packs that too, so
 the build starts straight into the game; without one, the player is asked for it.
+
+The zip is TTEP.v7.zip by Tim Vogel, from the "plugin-removal" release of
+github.com/Aleph-One-Marathon/data-marathon. With it, the game offers HD textures.
 """
 import hashlib
 import pathlib
+import re
 import sys
 import zipfile
 
@@ -35,7 +39,22 @@ def read(path, name):
     return data
 
 
-def pack(source, target, skip):
+def hd_textures(path):
+    """The pictures, under the names that the engine looks for."""
+    found = {}
+    with zipfile.ZipFile(path) as pack:
+        for name in pack.namelist():
+            place = re.search(r"/Collections/(\d\d/\d\d\.dds)$", name)
+            if place:
+                found["HD Textures/" + place[1]] = pack.read(name)
+            elif name.endswith(".rtf"):
+                found["HD Textures/TTEP.rtf"] = pack.read(name)  # who made them
+    if "HD Textures/17/00.dds" not in found:
+        sys.exit(f"{path} is not the HD texture pack")
+    return found
+
+
+def pack(source, target, skip, more={}):
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
         for path in sorted(source.rglob("*")):
             name = path.relative_to(source)
@@ -43,6 +62,10 @@ def pack(source, target, skip):
                 info = zipfile.ZipInfo(name.as_posix())  # fixed date: same input, same zip
                 info.compress_type = zipfile.ZIP_DEFLATED
                 out.writestr(info, read(path, name.as_posix()))
+        for name in sorted(more):
+            info = zipfile.ZipInfo(name)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            out.writestr(info, more[name])
     stamp = target.with_name(target.name + ".md5")  # tells the app when to unpack again
     stamp.write_text(hashlib.md5(target.read_bytes()).hexdigest())
     print(target, target.stat().st_size)
@@ -54,7 +77,8 @@ if len(sys.argv) > 1:
     game = pathlib.Path(sys.argv[1])
     if not any(game.glob("*.sce[na]")):
         sys.exit(f"No map file in {game}")
-    pack(game, game_zip, {".git", ".github", ".gitignore", ".gitattributes"})
+    pack(game, game_zip, {".git", ".github", ".gitignore", ".gitattributes"},
+         hd_textures(sys.argv[2]) if len(sys.argv) > 2 else {})
 else:
     game_zip.unlink(missing_ok=True)
     game_zip.with_name("game_data.zip.md5").unlink(missing_ok=True)

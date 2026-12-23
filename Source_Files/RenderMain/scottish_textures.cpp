@@ -120,6 +120,10 @@ not only that, but texture_horizontal_polygon() is actually faster than texture_
 
 #include "preferences.h"
 #include "SW_Texture_Extras.h"
+#ifdef A1_GODOT
+#include "a1_hd_draw.h"
+extern SDL_PixelFormat pixel_format_32;
+#endif
 
 
 /* ---------- constants */
@@ -304,6 +308,10 @@ void Rasterizer_SW_Class::texture_horizontal_polygon(polygon_definition& texture
 		fc_assert(aggregate_right_line_count==aggregate_total_line_count);
 		fc_assert(aggregate_left_line_count==aggregate_total_line_count);
 
+#ifdef A1_GODOT
+		const a1host::HdTexture *hd = a1hd::stand_in(polygon, view);
+		if (hd) polygon->texture = hd->bitmap();
+#endif
 		/* precalculate mode-specific data */
 		switch (polygon->transfer_mode)
 		{
@@ -322,6 +330,20 @@ void Rasterizer_SW_Class::texture_horizontal_polygon(polygon_definition& texture
 		}
 		
 		/* render all lines */
+#ifdef A1_GODOT
+		if (hd)
+		{
+			const auto *lines = (const struct _horizontal_polygon_line_data *) precalculation_table;
+			const short top = vertices[highest_vertex].y;
+			if (polygon->transfer_mode == _big_landscaped_transfer)
+				a1hd::sky_lines(*hd, polygon->shading_tables, screen, lines, top, left_table, right_table, aggregate_total_line_count, pixel_format_32.Amask);
+			else if (hd->glows)
+				a1hd::horizontal_lines<true>(*hd, polygon->shading_tables, screen, view, lines, top, left_table, right_table, aggregate_total_line_count, pixel_format_32.Amask);
+			else
+				a1hd::horizontal_lines<false>(*hd, polygon->shading_tables, screen, view, lines, top, left_table, right_table, aggregate_total_line_count, pixel_format_32.Amask);
+		}
+		else
+#endif
 		switch (bit_depth)
 		{
 			case 8:
@@ -520,6 +542,10 @@ void Rasterizer_SW_Class::texture_vertical_polygon(polygon_definition& textured_
 		fc_assert(aggregate_right_line_count==aggregate_total_line_count);
 		fc_assert(aggregate_left_line_count==aggregate_total_line_count);
 
+#ifdef A1_GODOT
+		const a1host::HdTexture *hd = a1hd::stand_in(polygon, view);
+		if (hd) polygon->texture = hd->bitmap();
+#endif
 		/* precalculate mode-specific data */
 
           if ((polygon->transfer_mode == _textured_transfer) || (polygon->transfer_mode == _static_transfer))
@@ -529,6 +555,17 @@ void Rasterizer_SW_Class::texture_vertical_polygon(polygon_definition& textured_
           else VHALT_DEBUG(csprintf(temporary, "vertical_polygons dont support mode #%d", polygon->transfer_mode));
           
 		/* render all lines */
+#ifdef A1_GODOT
+		if (hd)
+		{
+			const auto *lines = (const struct _vertical_polygon_data *) precalculation_table;
+			if (hd->glows)
+				a1hd::vertical_lines<true>(*hd, polygon->shading_tables, screen, lines, left_table, right_table, pixel_format_32.Amask);
+			else
+				a1hd::vertical_lines<false>(*hd, polygon->shading_tables, screen, lines, left_table, right_table, pixel_format_32.Amask);
+		}
+		else
+#endif
 		switch (bit_depth)
 		{
 			case 8:
@@ -1116,6 +1153,11 @@ static void _prelandscape_horizontal_polygon_lines(
 
 	// Get the landscape-texturing options
 	LandscapeOptions *LandOpts = View_GetLandscapeOptions(polygon->ShapeDesc);
+#ifdef A1_GODOT
+	// The game's own sky is a small tile. A high resolution one spans half the horizon.
+	LandscapeOptions HdOptions;
+	if (polygon->texture->bit_depth == 32) LandOpts = &HdOptions;
+#endif
 	
 	// LP change: separate horizontal and vertical pixel deltas:
 	// LP change: using a "landscape yaw" that's at the left edge of the screen.

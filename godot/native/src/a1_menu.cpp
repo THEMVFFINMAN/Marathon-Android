@@ -13,21 +13,31 @@
 #include "SoundManager.h"
 #include "game_errors.h"
 #include "game_wad.h"
+#include "game_window.h"
 #include "tags.h"
 #include "wad.h"
 #include "ViewControl.h"
+#include "Crosshairs.h"
+#include "FileHandler.h"
+#include "cspaths.h"
+#include "items.h"
 #include "a1_display.h"
+#include "a1_hd.h"
 #include "a1_menu.h"
 
 #include <algorithm>
 #include <atomic>
 #include <deque>
+#include <fstream>
 #include <map>
 #include <mutex>
+#include <set>
 
 extern bool load_and_start_game(FileSpecifier &file);
 extern void init_interpolated_world();
 extern void UpdateFieldOfView();
+extern void create_updated_save(QuickSave &save);
+extern void a1host_stock_item(short player_index, short type, short count);
 
 namespace a1host {
 namespace {
@@ -47,14 +57,25 @@ std::deque<Command> g_commands;
 std::map<std::string, int> g_settings;
 std::vector<SavedGame> g_saves;
 int g_saves_serial = 0;
+std::vector<Level> g_levels;
+int g_levels_serial = 0;
 
-bool sound_changed = false; // engine thread only
+// The rest is for the engine thread only.
+bool sound_changed = false;
+short start_level = 0;
+std::set<int> reached; // levels, by number
+bool reached_read = false;
 
 bool flag(uint16 bit) { return (input_preferences->modifiers & bit) != 0; }
 
 void set_flag(uint16 bit, bool on) {
 	if (on) input_preferences->modifiers |= bit;
 	else input_preferences->modifiers &= ~bit;
+}
+
+bool can_cheat(Menu showing) {
+	return showing == Menu::paused && local_player && player_controlling_game() &&
+		dynamic_world->player_count == 1 && !PLAYER_IS_DEAD(local_player);
 }
 
 std::map<std::string, int> read_settings(Menu showing) {
@@ -74,6 +95,9 @@ std::map<std::string, int> read_settings(Menu showing) {
 		{ "invert_look", flag(_inputmod_invert_mouse) },
 		{ "auto_recenter", !flag(_inputmod_dont_auto_recenter) },
 		{ "auto_switch", !flag(_inputmod_dont_switch_to_new_weapon) },
+		{ "crosshairs", player_preferences->crosshairs_active },
+		{ "hd_textures", hd_available() ? hd_enabled() : -1 }, // -1: not in this build
+		{ "can_cheat", can_cheat(showing) },
 		{ "unsaved", unsaved },
 	};
 }
@@ -105,6 +129,12 @@ void change_setting(const std::string &name, int value, Menu showing) {
 		set_flag(_inputmod_dont_auto_recenter, !value);
 	} else if (name == "auto_switch") {
 		set_flag(_inputmod_dont_switch_to_new_weapon, !value);
+	} else if (name == "crosshairs") {
+		player_preferences->crosshairs_active = value != 0;
+		if (showing == Menu::paused) Crosshairs_SetActive(value != 0);
+	} else if (name == "hd_textures") {
+		set_hd_enabled(value != 0);
+		if (showing == Menu::paused) hd_load(); // otherwise the next level loads them
 	}
 }
 
@@ -162,6 +192,90 @@ void delete_save(const std::string &path) {
 	list_saves();
 }
 
+void duplicate_save(const std::string &path) {
+	auto saves = QuickSaves::instance();
+	saves->enumerate();
+	for (auto &save : *saves) {
+		if (path != save.save_file.GetPath() || !wad_file_is_intact(save.save_file)) continue;
+		QuickSave copy = save;
+		const std::string base = path.substr(0, path.rfind('.'));
+		int number = 2;
+		do {
+			copy.save_file = FileSpecifier(base + "-" + std::to_string(number++) + ".sgaA");
+		} while (copy.save_file.Exists());
+		if (copy.save_file.CopyContents(save.save_file)) {
+			copy.name = (save.name.empty() ? save.level_name : save.name) + " copy";
+			create_updated_save(copy);
+		}
+		break;
+	}
+	saves->clear();
+	list_saves();
+}
+
+std::string reached_path() {
+	FileSpecifier file;
+	file.SetToLocalDataDir();
+	file += "Levels Reached";
+	return file.GetPath();
+}
+
+void read_reached() {
+	if (reached_read) return;
+	reached_read = true;
+	std::ifstream in(reached_path());
+	for (int level; in >> level;) reached.insert(level);
+}
+
+void note_level(Menu showing) {
+	if (showing != Menu::none || get_game_state() != _game_in_progress || !player_controlling_game() ||
+			dynamic_world->player_count != 1) return;
+	read_reached();
+	if (!reached.insert(dynamic_world->current_level_number).second) return;
+	std::ofstream out(reached_path());
+	for (int level : reached) out << level << '\n';
+}
+
+void list_levels() {
+	read_reached();
+	std::vector<entry_point> entries;
+	get_entry_points(entries, _single_player_entry_point);
+	// Games saved before this was kept say where the player has been too.
+	std::set<std::string> saved;
+	auto saves = QuickSaves::instance();
+	saves->enumerate();
+	for (auto &save : *saves) saved.insert(save.level_name);
+	saves->clear();
+	clear_game_error();
+	std::vector<Level> found;
+	for (const auto &entry : entries) {
+		const std::string name = mac_roman_to_utf8(entry.level_name);
+		found.push_back({ entry.level_number, name,
+			entry.level_number == 0 || reached.count(entry.level_number) || saved.count(name) });
+	}
+	std::lock_guard<std::mutex> lock(g_mutex);
+	g_levels = std::move(found);
+	++g_levels_serial;
+}
+
+void cheat(const std::string &what) {
+	if (what == "shields") {
+		local_player->suit_energy = std::max<short>(local_player->suit_energy, 3 * PLAYER_MAXIMUM_SUIT_ENERGY);
+		local_player->suit_oxygen = std::max<short>(local_player->suit_oxygen, PLAYER_MAXIMUM_SUIT_OXYGEN);
+		mark_shield_display_as_dirty();
+		mark_oxygen_display_as_dirty();
+	} else if (what == "invincible") {
+		process_player_powerup(local_player_index, _i_invincibility_powerup);
+	} else if (what == "save") {
+		if (save_game()) local_player->ticks_at_last_successful_save = dynamic_world->tick_count;
+	} else {
+		const short kind = what == "weapons" ? _weapon : _ammunition;
+		const short count = what == "weapons" ? 2 : 10; // two at most: a pair of pistols
+		for (short type = 0; type < NUMBER_OF_DEFINED_ITEMS; ++type)
+			if (type != _i_knife && get_item_kind(type) == kind) a1host_stock_item(local_player_index, type, count);
+	}
+}
+
 void run(const Command &command, Menu showing) {
 	const std::string &name = command.name;
 	if (name == "set") {
@@ -174,7 +288,9 @@ void run(const Command &command, Menu showing) {
 		if (name == "new") {
 			player_preferences->difficulty_level = std::clamp<int>(command.value, _wuss_level, _total_carnage_level);
 			write_preferences();
+			start_level = static_cast<short>(std::atoi(command.text.c_str()));
 			do_menu_item_command(mInterface, iNewGame, false);
+			start_level = 0;
 		} else if (name == "load") {
 			FileSpecifier file(command.text);
 			if (!load_and_start_game(file)) display_main_menu();
@@ -182,6 +298,10 @@ void run(const Command &command, Menu showing) {
 			delete_save(command.text);
 		} else if (name == "saves") {
 			list_saves();
+		} else if (name == "duplicate") {
+			duplicate_save(command.text);
+		} else if (name == "levels") {
+			list_levels();
 		} else if (name == "gather") {
 			do_menu_item_command(mInterface, iGatherGame, false);
 		} else if (name == "join") {
@@ -195,13 +315,16 @@ void run(const Command &command, Menu showing) {
 		} else if (name == "leave") {
 			resume_game();
 			set_game_state(_close_game);
+		} else if (name == "cheat" && can_cheat(showing)) {
+			cheat(command.text);
 		}
 	}
 }
 
 // Commands after which the menu they came from is gone.
 bool leaves_menu(const std::string &name) {
-	return name != "set" && name != "apply" && name != "saves" && name != "delete";
+	static const std::set<std::string> stay = { "set", "apply", "saves", "delete", "duplicate", "levels", "cheat" };
+	return !stay.count(name);
 }
 
 } // namespace
@@ -242,7 +365,20 @@ int saved_games_serial() {
 	return g_saves_serial;
 }
 
+std::vector<Level> levels() {
+	std::lock_guard<std::mutex> lock(g_mutex);
+	return g_levels;
+}
+
+int levels_serial() {
+	std::lock_guard<std::mutex> lock(g_mutex);
+	return g_levels_serial;
+}
+
+short take_start_level() { return start_level; }
+
 void run_menus(Menu showing, bool ready) {
+	note_level(showing);
 	if (!g_host_menus) return;
 	for (;;) {
 		Command command;

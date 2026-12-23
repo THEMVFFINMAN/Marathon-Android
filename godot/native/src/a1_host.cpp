@@ -84,9 +84,7 @@ bool start(const Paths &p, const std::vector<std::string> &extra) {
 		SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
 		SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
 		std::vector<std::string> args = { "alephone", "--nogl", "--no-chooser" };
-#ifdef __ANDROID__
-		args.push_back("--nojoystick"); // SDL would need its own Java activity
-#endif
+		args.push_back("--nojoystick"); // the host reads game controllers
 		args.insert(args.end(), extra.begin(), extra.end());
 		args.push_back(g_paths.scenario);
 		std::vector<char *> argv;

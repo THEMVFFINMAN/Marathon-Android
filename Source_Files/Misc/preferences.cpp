@@ -92,6 +92,7 @@ May 22, 2003 (Woody Zenfell):
 #include "joystick.h"
 #ifdef A1_GODOT
 #include "a1_display.h"
+#include "a1_hd.h"
 #endif
 
 #include "Music.h"
@@ -3874,6 +3875,9 @@ InfoTree graphics_preferences_tree()
 	root.put_attr("software_alpha_blending", graphics_preferences->software_alpha_blending);
 	root.put_attr("software_sdl_driver", graphics_preferences->software_sdl_driver);
 	root.put_attr("fps_target", graphics_preferences->fps_target);
+#ifdef A1_GODOT
+	root.put_attr("hd_textures", a1host::hd_enabled());
+#endif
 	root.put_attr("anisotropy_level", graphics_preferences->OGL_Configure.AnisotropyLevel);
 	root.put_attr("multisamples", graphics_preferences->OGL_Configure.Multisamples);
 	root.put_attr("wait_for_vsync", graphics_preferences->OGL_Configure.WaitForVSync);
@@ -4464,6 +4468,10 @@ static void default_player_preferences(player_preferences_data *preferences)
 	preferences->Crosshairs.PreCalced = false;
 
 	preferences->solo_profile = _solo_profile_aleph_one;
+#ifdef A1_GODOT
+	// Aiming with a thumb needs them; the iOS port has them on too
+	preferences->crosshairs_active = true;
+#endif
 }
 
 static void default_input_preferences(input_preferences_data *preferences)
@@ -4870,6 +4878,11 @@ void parse_graphics_preferences(InfoTree root, std::string version)
 	root.read_attr("software_alpha_blending", graphics_preferences->software_alpha_blending);
 	root.read_attr("software_sdl_driver", graphics_preferences->software_sdl_driver);
 	root.read_attr("fps_target", graphics_preferences->fps_target);
+#ifdef A1_GODOT
+	bool hd_textures = false;
+	root.read_attr("hd_textures", hd_textures);
+	a1host::set_hd_enabled(hd_textures);
+#endif
 	root.read_attr("anisotropy_level", graphics_preferences->OGL_Configure.AnisotropyLevel);
 	root.read_attr("multisamples", graphics_preferences->OGL_Configure.Multisamples);
 	root.read_attr("wait_for_vsync", graphics_preferences->OGL_Configure.WaitForVSync);

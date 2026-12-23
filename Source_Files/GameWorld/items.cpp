@@ -715,6 +715,27 @@ bool try_and_add_player_item(
 	return success;
 }
 
+#ifdef A1_GODOT
+// For the host's cheats: brings the player's stock of an item up to this many,
+// or to all the player can carry if that is less.
+void a1host_stock_item(short player_index, short type, short count)
+{
+	const item_definition *definition= get_item_definition(type);
+	if (!definition || !item_valid_in_current_environment(type)) return;
+	const bool m1= static_world->environment_flags & _environment_m1_weapons;
+	if (m1 && (type==_i_shotgun || type==_i_shotgun_magazine || type==_i_smg || type==_i_smg_ammo ||
+		type==_i_alien_shotgun_magazine)) return; // the first game has none of these, nor pictures of them
+	player_data *player= get_player_data(player_index);
+	const short most= definition->get_maximum_count_per_player(m1, dynamic_world->game_information.difficulty_level);
+	for (count= MIN(count, most); player->items[type]<count;)
+	{
+		player->items[type]= player->items[type]==NONE ? 1 : player->items[type]+1;
+		process_new_item_for_reloading(player_index, type);
+	}
+	mark_player_inventory_as_dirty(player_index, type);
+}
+#endif
+
 /* ---------- private code */
 
 

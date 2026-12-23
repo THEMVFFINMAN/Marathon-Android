@@ -8,6 +8,9 @@ extends Node
 ##   press <x> <y> <x2> <y2> hold, drag to the second point and let go, as a mouse
 ##   button <text>  press the layout editor's button with this text
 ##   controls       print where the touch controls are and what the editor shows
+##   pad <button> <1 or 0>   a game controller's button, by Godot's number
+##   axis <axis> <value>     one of its sticks or triggers
+##   settings       print the engine's settings that the menus show
 ##   speed          print the player's speed over the last half second
 ##   suspend|resume                             as when the app is backgrounded
 ##   move <dx> <dy> relative mouse motion       quit
@@ -137,6 +140,21 @@ func _run(parts: PackedStringArray) -> void:
 			for i in 30:
 				get_parent()._touch.tilt(turn / float(parts[4]), float(parts[4]) / 30.0)
 				await get_tree().process_frame
+		"pad":
+			var button := InputEventJoypadButton.new()
+			button.button_index = int(parts[2]) as JoyButton
+			button.pressed = int(parts[3]) > 0
+			_send(button)
+		"axis":
+			var motion := InputEventJoypadMotion.new()
+			motion.axis = int(parts[2]) as JoyAxis
+			motion.axis_value = float(parts[3])
+			_send(motion)
+		"settings":
+			var text := "SETTINGS"
+			for id: String in ["crosshairs", "hd_textures", "can_cheat", "unsaved", "smooth", "wide_view"]:
+				text += " %s=%d" % [id, engine.get_setting(id)]
+			print(text)
 		"speed":
 			var low := _speeds[0]
 			var high := _speeds[0]

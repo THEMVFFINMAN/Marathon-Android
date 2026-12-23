@@ -110,6 +110,9 @@ Jan 17, 2001 (Loren Petrich):
 
 #include "Packing.h"
 #include "SW_Texture_Extras.h"
+#ifdef A1_GODOT
+#include "a1_hd.h"
+#endif
 
 #include <SDL2/SDL_rwops.h>
 #include <memory>
@@ -1464,6 +1467,9 @@ void load_collections(
 				SW_Texture_Extras::instance()->Load(collection_index);
 			}
 		}
+#ifdef A1_GODOT
+		a1host::hd_load();
+#endif
 	}
 //	if (with_progress_bar)
 //		close_progress_dialog();

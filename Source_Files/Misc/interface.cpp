@@ -2695,6 +2695,9 @@ static bool begin_game(
 				if(entry.level_number==NONE) success= false; /* Cancelled */
 			} else {
 				entry.level_number= 0;
+#ifdef A1_GODOT
+				entry.level_number= a1host::take_start_level();
+#endif
 			}
 	
 			// ZZZ: let the user use his behavior modifiers in single-player.

@@ -81,6 +81,14 @@ class ValueSlider extends Control:
 			queue_redraw()
 			changed.emit(value)
 
+	## For a game controller.
+	func nudge(steps: int) -> void:
+		var now := clampi(value + steps * step, lowest, highest)
+		if now != value:
+			value = now
+			queue_redraw()
+			changed.emit(value)
+
 	func _draw() -> void:
 		var font := get_theme_default_font()
 		draw_string(font, Vector2(4, 28), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, PALE)

@@ -20,6 +20,10 @@ var _view: TextureRect
 var _message: Label
 var _touch: TouchControls
 var _menus: GameMenus
+var _pad: GamePad
+var _frame_rate: Label
+var _frames := 0
+var _frames_since := 0
 var _setup: DataSetup
 var _keyboard_shown := false
 var _options := {}
@@ -78,6 +82,21 @@ func _ready() -> void:
 		add_child(_menus)
 	add_child(_touch)
 	_use_touch(_options.has("touch") or OS.has_feature("mobile"))
+
+	_pad = GamePad.new()
+	_pad.engine = _engine
+	_pad.touch = _touch
+	_pad.menus = _menus
+	_pad.taken_up.connect(_use_touch.bind(false))
+	_pad.put_down.connect(func() -> void: _use_touch(_options.has("touch") or OS.has_feature("mobile")))
+	add_child(_pad)
+
+	_frame_rate = Label.new()
+	_frame_rate.set_anchors_and_offsets_preset(PRESET_CENTER_TOP)
+	_frame_rate.add_theme_color_override("font_outline_color", Color.BLACK)
+	_frame_rate.add_theme_constant_override("outline_size", 6)
+	_frame_rate.hide()
+	add_child(_frame_rate)
 
 	_setup = DataSetup.new()
 	_setup.scenario_ready.connect(_start)
@@ -149,6 +168,7 @@ func _process(_delta: float) -> void:
 		return
 	if _engine.poll_frame():
 		_view.texture = _engine.get_texture()
+		_frames += 1
 		if _driver:
 			_driver.count_frame()
 	var url := _engine.take_url()
@@ -156,6 +176,7 @@ func _process(_delta: float) -> void:
 		OS.shell_open(url)
 	_update_keyboard()
 	_update_mouse()
+	_update_frame_rate()
 	var alert := _engine.take_alert()
 	if alert:
 		_message.text = alert
@@ -169,8 +190,19 @@ func _process(_delta: float) -> void:
 
 ## Desktop starts with keyboard and mouse, and changes over at the first touch.
 func _use_touch(on: bool) -> void:
+	if on and _pad:
+		_pad.release()
 	_touch.enabled = on
 	Input.emulate_touch_from_mouse = on and not OS.has_feature("mobile")
+
+
+func _update_frame_rate() -> void:
+	_frame_rate.visible = _touch.options.is_on("show_fps") and _engine.get_state() != AlephOneEngine.STATE_MENU
+	var now := Time.get_ticks_msec()
+	if now - _frames_since >= 1000:
+		_frame_rate.text = "%d fps" % roundi(_frames * 1000.0 / (now - _frames_since))
+		_frames = 0
+		_frames_since = now
 
 
 ## Holds the mouse while playing, so that looking around never hits a screen edge.

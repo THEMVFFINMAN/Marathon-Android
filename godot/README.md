@@ -14,17 +14,26 @@ from a folder holding the original files (`Map.scen`, `Shapes.shps`,
 `Sounds.sndz`, and so on). Run it once before
 starting the project in the editor, too. Without it the app asks for the files.
 
+Give it the TTEP zip as a second argument to add the HD textures option:
+`tools/pack_data.py <game data folder> <TTEP zip>`. TTEP v7 by Tim Vogel is in
+the `plugin-removal` release of Aleph One's `data-marathon` repository.
+
 ## Status
 
 - Windows: playable with keyboard and mouse
   (Ctrl+T switches to the touch controls, with the mouse as a finger)
 - Widescreen at 60 frames a second, with an analog touch stick
-- Optional touch aids, off by default (Preferences, TOUCH): tap to fire,
-  auto-fire and tilt aiming
+- Optional touch aids, off by default (Preferences, TOUCH): tap to fire, high
+  taps for the second trigger, auto-fire, lift to use and tilt aiming
+- Game controllers (`project/game_pad.gd`), in play and in the menus
+- HD walls, floors and skies, off by default (Preferences, SCREEN). They are
+  drawn by the software renderer (`native/src/a1_hd*`); monsters, items and
+  weapons keep their original pictures
+- New games can start on any level already reached; cheats are in Preferences
 - Menus made for touch, in the style of the iOS port (`project/game_menus.gd`);
   `--classic-menus` shows Aleph One's own
 - Android (arm64, Android 9 or newer): playable with touch controls in an
-  emulator; not yet tested on a phone. No gamepad support yet.
+  emulator; not yet tested on a phone
 
 ## Building (from a Windows machine)
 
