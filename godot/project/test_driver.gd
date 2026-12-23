@@ -169,6 +169,7 @@ func _print_controls(touch: TouchControls) -> void:
 	for id in touch.control_names():
 		text += " | %s %.0v r%.0f" % [id, touch.place_of(id), touch.radius_of(id)]
 	print(text)
+	print("SHOWN ", touch.shown())
 	if touch.editor:
 		for button in touch.editor.find_children("*", "Button", true, false):
 			if button.is_visible_in_tree():

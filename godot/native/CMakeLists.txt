@@ -39,7 +39,7 @@ else()
   list(APPEND ENGINE_SOURCES "${SRC}/Misc/thread_priority_sdl_dummy.cpp")
 endif()
 list(APPEND ENGINE_SOURCES "${SRC}/shell.cpp" "${SRC}/shell_misc.cpp" "${SRC}/shell_options.cpp"
-  "${SRC}/main.cpp" src/a1_host.cpp src/a1_move.cpp src/a1_menu.cpp)
+  "${SRC}/main.cpp" src/a1_host.cpp src/a1_move.cpp src/a1_menu.cpp src/a1_hints.cpp)
 
 add_library(alephone_engine STATIC ${ENGINE_SOURCES})
 target_include_directories(alephone_engine PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src" "${SRC}")

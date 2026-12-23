@@ -13,9 +13,9 @@ const TOUCH_HELP := [
 	["Move", "Touch the left half and slide. A light push walks, a full push runs."],
 	["Look", "Slide on the right half. Look speed is in Preferences."],
 	["FIRE and ALT", "The two triggers. Slide from either one to aim while firing."],
-	["USE", "Doors, switches, terminals, and the pattern buffers that save your game."],
+	["USE", "Appears when there is something to use, and says what: DOOR, SWITCH, READ, SAVE or CHARGE."],
 	["NEXT and PREV", "Change weapon."],
-	["MAP", "Shows the map. Press it again to go back."],
+	["MAP", "Shows the map, with + and - to zoom. Press it again to go back."],
 	["In a terminal", "NEXT and BACK turn the pages. EXIT leaves."],
 	["Move the buttons", "Pause, then REARRANGE BUTTONS."],
 ]

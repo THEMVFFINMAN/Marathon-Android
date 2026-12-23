@@ -37,6 +37,21 @@ const PLAY_BUTTONS := [
 	["MAP", Scancodes.M, Vector2(1, 0), Vector2(-60, 60), 38.0, false],
 	["MENU", Scancodes.ESCAPE, Vector2(0, 0), Vector2(60, 60), 38.0, false],
 ]
+## Beside the MAP button while the map is open, on the side with more room.
+const ZOOM_BUTTONS := [
+	["+", Scancodes.EQUALS, Vector2.ZERO, Vector2(1, 0), 38.0, false],
+	["-", Scancodes.MINUS, Vector2.ZERO, Vector2(2, 0), 38.0, false],
+]
+const USE := "USE"
+const USE_LINGER := 0.25 # seconds it stays after its target is gone, so it does not flicker
+const USE_LABELS := {
+	AlephOneEngine.USE_DOOR: "DOOR",
+	AlephOneEngine.USE_SWITCH: "SWITCH",
+	AlephOneEngine.USE_SAVE: "SAVE",
+	AlephOneEngine.USE_TERMINAL: "READ",
+	AlephOneEngine.USE_RECHARGE: "CHARGE",
+	AlephOneEngine.USE_RESTART: "RESTART",
+}
 const TERMINAL_BUTTONS := [
 	["NEXT", Scancodes.SPACE, Vector2(1, 1), Vector2(-105, -150), 70.0, false],
 	["BACK", Scancodes.UP, Vector2(0, 1), Vector2(105, -150), 60.0, false],
@@ -46,6 +61,9 @@ const TERMINAL_BUTTONS := [
 var _state := AlephOneEngine.STATE_MENU
 var _picture := false # a chapter picture is showing; a tap goes on
 var _buttons := []
+var _map_open := false
+var _use := AlephOneEngine.USE_NOTHING # what the USE button is showing
+var _use_lost := 0.0 # seconds since its target went away
 var _held := {} # finger -> index in _buttons
 var _stick_finger := -1
 var _stick_origin := Vector2.ZERO
@@ -60,16 +78,20 @@ func _ready() -> void:
 	layout.load_saved()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if editor:
 		return
 	var state := engine.get_state() if engine.is_running() else AlephOneEngine.STATE_MENU
 	var picture := engine.is_running() and engine.is_showing_picture()
 	if state == _state and picture == _picture:
+		if state == AlephOneEngine.STATE_PLAYING:
+			_update_hints(delta)
 		return
 	_release_all()
 	_state = state
 	_picture = picture
+	_map_open = false
+	_use = AlephOneEngine.USE_NOTHING
 	_buttons = {
 		AlephOneEngine.STATE_PLAYING: PLAY_BUTTONS,
 		AlephOneEngine.STATE_TERMINAL: TERMINAL_BUTTONS,
@@ -77,6 +99,24 @@ func _process(_delta: float) -> void:
 	# In menus a touch is a mouse click; in the game it must not also fire.
 	Input.emulate_mouse_from_touch = state == AlephOneEngine.STATE_MENU
 	queue_redraw()
+
+
+## Shows the USE button only when it would do something, and the zoom buttons
+## only with the map.
+func _update_hints(delta: float) -> void:
+	var use := engine.get_use_target()
+	_use_lost = 0.0 if use != AlephOneEngine.USE_NOTHING else _use_lost + delta
+	if use != _use and (use != AlephOneEngine.USE_NOTHING or _use_lost >= USE_LINGER):
+		_use = use
+		queue_redraw()
+	if engine.is_map_open() != _map_open:
+		_map_open = not _map_open
+		for finger in _held.keys():
+			if _held[finger] >= PLAY_BUTTONS.size():
+				_release(finger)
+		# Added at the end, so buttons already held keep their numbers.
+		_buttons = PLAY_BUTTONS + ZOOM_BUTTONS if _map_open else PLAY_BUTTONS
+		queue_redraw()
 
 
 func _notification(what: int) -> void:
@@ -167,11 +207,30 @@ func _button_at(at: Vector2) -> int:
 	var found := -1
 	var nearest := 1.15 # a little beyond the edge still counts
 	for i in _buttons.size():
+		if not _is_shown(i):
+			continue
 		var reach := at.distance_to(_center(_buttons[i])) / _radius(_buttons[i])
 		if reach <= nearest:
 			nearest = reach
 			found = i
 	return found
+
+
+func _is_shown(index: int) -> bool:
+	return _buttons[index][0] != USE or editor != null or _use != AlephOneEngine.USE_NOTHING or index in _held.values()
+
+
+func _label(button: Array) -> String:
+	return USE_LABELS.get(_use, USE) if button[0] == USE and not editor else button[0]
+
+
+## What can be pressed now and where, for automated checks.
+func shown() -> String:
+	var found := PackedStringArray()
+	for i in _buttons.size():
+		if _is_shown(i):
+			found.append("%s %.0v" % [_label(_buttons[i]), _center(_buttons[i])])
+	return " | ".join(found)
 
 
 func _is_custom(button: Array) -> bool:
@@ -181,10 +240,16 @@ func _is_custom(button: Array) -> bool:
 func _radius(button: Array) -> float:
 	if _is_custom(button):
 		return button[4] * layout.scale_of(button[0])
+	if button in ZOOM_BUTTONS:
+		return radius_of("MAP")
 	return minf(button[4], _terminal_margin() * 0.5 - 3.0)
 
 
 func _center(button: Array) -> Vector2:
+	if button in ZOOM_BUTTONS:
+		var map := place_of("MAP")
+		var inward := -1.0 if map.x > size.x * 0.5 else 1.0
+		return map + button[3] * inward * (radius_of("MAP") * 2.0 + 14.0)
 	var at: Vector2 = button[2] * size + button[3] - Vector2(0, button[2].y * _bar_height())
 	if _is_custom(button):
 		return layout.place(button[0], at, size)
@@ -281,15 +346,21 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.75))
 	var font := get_theme_default_font()
 	for i in _buttons.size():
+		if not _is_shown(i):
+			continue
 		var button: Array = _buttons[i]
 		var at := _center(button)
 		var radius := _radius(button)
 		var held: bool = i in _held.values() or (editor != null and editor.selected == button[0])
 		draw_circle(at, radius, Color(0.1, 0.5, 0.2, 0.55) if held else Color(0, 0, 0, 0.35))
 		draw_arc(at, radius, 0, TAU, 48, Color(0.4, 1, 0.5, 0.6), 2.5, true)
-		var font_size := int(radius * 0.42)
-		var width := font.get_string_size(button[0], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		draw_string(font, at + Vector2(-width * 0.5, font_size * 0.35), button[0],
+		var label := _label(button)
+		var font_size := int(radius * (0.42 if label.length() > 1 else 1.0))
+		var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		if width > radius * 1.5: # a long word
+			font_size = int(font_size * radius * 1.5 / width)
+			width = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		draw_string(font, at + Vector2(-width * 0.5, font_size * 0.35), label,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.7, 1, 0.75, 0.9))
 	if _state == AlephOneEngine.STATE_MENU and offer_editor and not editor and not _picture:
 		var edit := _edit_button()

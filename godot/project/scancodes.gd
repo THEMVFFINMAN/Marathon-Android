@@ -12,6 +12,8 @@ const TAB := 43
 const SPACE := 44
 const ESCAPE := 41
 const UP := 82
+const EQUALS := 46
+const MINUS := 45
 const LEFT_SHIFT := 225
 
 const SPECIAL := {

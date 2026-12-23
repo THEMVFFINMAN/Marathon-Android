@@ -26,6 +26,7 @@
 #include "cseries.h"
 #ifdef A1_GODOT
 #include "a1_menu.h"
+#include "a1_hints.h"
 #endif
 
 #include "map.h"
@@ -793,6 +794,7 @@ void main_event_loop(void)
 			a1host::set_state(paused ? a1host::State::menu :
 				player_in_terminal_mode(current_player_index) ? a1host::State::terminal :
 				a1host::State::playing, paused);
+			a1host::update_hints(!paused);
 			a1host::run_menus(game_state == _display_main_menu ? a1host::Menu::main :
 				in_game && paused ? a1host::Menu::paused : a1host::Menu::none,
 				game_state != _display_main_menu || interface_fade_finished());

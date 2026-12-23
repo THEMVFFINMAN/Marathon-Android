@@ -3,6 +3,7 @@
 #include "a1_host.h"
 #include "a1_display.h"
 #include "a1_menu.h"
+#include "a1_hints.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/classes/audio_frame.hpp>
@@ -30,6 +31,7 @@ class AlephOneEngine : public Node {
 public:
 	enum { STATE_MENU, STATE_PLAYING, STATE_TERMINAL }; // a1host::State
 	enum { MENU_NONE, MENU_MAIN, MENU_PAUSED }; // a1host::Menu
+	enum { USE_NOTHING, USE_DOOR, USE_SWITCH, USE_SAVE, USE_TERMINAL, USE_RECHARGE, USE_RESTART }; // a1host::Use
 
 protected:
 	static void _bind_methods() {
@@ -62,6 +64,15 @@ protected:
 		ClassDB::bind_method(D_METHOD("get_setting", "name"), &AlephOneEngine::get_setting);
 		ClassDB::bind_method(D_METHOD("get_saved_games"), &AlephOneEngine::get_saved_games);
 		ClassDB::bind_method(D_METHOD("get_saved_games_serial"), &AlephOneEngine::get_saved_games_serial);
+		ClassDB::bind_method(D_METHOD("get_use_target"), &AlephOneEngine::get_use_target);
+		ClassDB::bind_method(D_METHOD("is_map_open"), &AlephOneEngine::is_map_open);
+		BIND_CONSTANT(USE_NOTHING);
+		BIND_CONSTANT(USE_DOOR);
+		BIND_CONSTANT(USE_SWITCH);
+		BIND_CONSTANT(USE_SAVE);
+		BIND_CONSTANT(USE_TERMINAL);
+		BIND_CONSTANT(USE_RECHARGE);
+		BIND_CONSTANT(USE_RESTART);
 		BIND_CONSTANT(MENU_NONE);
 		BIND_CONSTANT(MENU_MAIN);
 		BIND_CONSTANT(MENU_PAUSED);
@@ -124,6 +135,8 @@ public:
 		const a1host::Stick v = a1host::velocity();
 		return Vector2(v.side, -v.forward);
 	}
+	int get_use_target() const { return static_cast<int>(a1host::use_target()); }
+	bool is_map_open() const { return a1host::map_open(); }
 	bool is_showing_picture() const { return a1host::showing_picture(); }
 	double get_touch_look_speed() const { return a1host::touch_look_speed() / 100.0; } // 1 is normal
 	// See a1_menu.h for the commands and settings.
