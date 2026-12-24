@@ -9,17 +9,18 @@ are guarded by `A1_GODOT`, so upstream changes can still be merged.
 - `native/`: the extension, its CMake build and its vcpkg dependencies
 - `project/`: the Godot project
 
-Game data is not in this repository. `tools/pack_data.py` puts it into the app
-from a folder holding the original files (`Map.scen`, `Shapes.shps`,
-`Sounds.sndz`, and so on). Run it once before
-starting the project in the editor, too. Without it the app asks for the files.
+Run `python godot/tools/pack_data.py` once before starting the project in the
+editor, and again after changing any of these. It packs `godot/game_files/`:
 
-Give it the TTEP zip as a second argument to add the HD textures option:
-`tools/pack_data.py <game data folder> <TTEP zip>`. TTEP v7 by Tim Vogel is in
-the `plugin-removal` release of Aleph One's `data-marathon` repository.
-A third argument, a folder with the unpacked M1 Upscaled Monsters, Scenery and
-Weapons from <https://lochnits.com/marathon/upscales/>, supplies the pictures for
-the HD sprites option. Neither pack states a licence.
+- `marathon/`: the original game files, from Aleph One's `data-marathon`
+  repository (commit 1a4cfec2); see its `Readme.md` for their terms
+- `hd/TTEP.v7.zip`: HD textures by Tim Vogel, from that repository's
+  `plugin-removal` release
+- `hd/M1_Upscaled_*.zip`: HD sprites, version 1.1 from
+  <https://lochnits.com/marathon/upscales/>, repacked from 7z
+
+None of the HD packs states a licence. To pack other files, give their places as
+arguments (see the script); with `none` the app asks the player for the game.
 
 ## Status
 
@@ -64,7 +65,7 @@ Needs MinGW-w64, CMake, Ninja, vcpkg, godot-cpp (4.8 API) at
    `VCPKG_CHAINLOAD_TOOLCHAIN_FILE` to the NDK's `android.toolchain.cmake`,
    `ANDROID_ABI=arm64-v8a` and `ANDROID_PLATFORM=android-28`.
 3. Build the `aleph_one` target. The library lands in `project/bin/`.
-4. For Android, run `tools/pack_data.py <game data folder>`, then export the
+4. For Android, run `tools/pack_data.py`, then export the
    `Android` preset from Godot.
 
 Automated check: `godot --path godot/project -- --scenario=<dir> --steps="..."`,

@@ -1,15 +1,18 @@
 """Packs the data files an exported build carries.
 
 usage: pack_data.py [game data folder [HD texture zip [HD sprite folder]]]
+       pack_data.py none
+
+Without arguments, packs everything in godot/game_files.
 
 Always packs Aleph One's own data. Given a game data folder, packs that too, so
-the build starts straight into the game; without one, the player is asked for it.
+the build starts straight into the game; with "none", the player is asked for it.
 
 The zip is TTEP.v7.zip by Tim Vogel, from the "plugin-removal" release of
 github.com/Aleph-One-Marathon/data-marathon. With it, the game offers HD textures.
 
-The folder holds the unpacked M1_Upscaled_Monsters, M1_Upscaled_Scenery and
-M1_Upscaled_Weapons from lochnits.com/marathon/upscales. Without it, HD sprites
+The sprite folder holds M1_Upscaled_Monsters, M1_Upscaled_Scenery and
+M1_Upscaled_Weapons from lochnits.com/marathon/upscales, as zips. Without it, HD sprites
 are smoothed from the game's own pictures.
 """
 import hashlib
@@ -23,6 +26,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 godot = pathlib.Path(__file__).resolve().parent.parent
 project = godot / "project"
+files = godot / "game_files"
+args = sys.argv[1:] or [files / "marathon", files / "hd" / "TTEP.v7.zip", files / "hd"]
 
 
 # Changes for a phone. While a terminal is open, hide the health and weapon
@@ -72,12 +77,14 @@ def hd_sprites(folder):
     """All pictures in one file; its layout is described in a1_sprites.cpp."""
     pictures = {}
     for kind in ("Monsters", "Scenery", "Weapons"):
-        lists = list(folder.glob(f"M1_Upscaled_{kind}_*/Shapes.mml"))
-        if len(lists) != 1:
-            sys.exit(f"{folder} needs one M1_Upscaled_{kind} pack")
-        for tag in re.findall(r"<texture ([^>]*)>", lists[0].read_text()):
+        zips = list(folder.glob(f"M1_Upscaled_{kind}_*.zip"))
+        if len(zips) != 1:
+            sys.exit(f"{folder} needs one M1_Upscaled_{kind} zip")
+        source = zipfile.ZipFile(zips[0])
+        top = zips[0].stem + "/"
+        for tag in re.findall(r"<texture ([^>]*)>", source.read(top + "Shapes.mml").decode()):
             about = dict(re.findall(r'(\w+)="([^"]*)"', tag))
-            data = (lists[0].parent / about["normal_image"]).read_bytes()
+            data = source.read(top + about["normal_image"])
             height, width = struct.unpack_from("<II", data, 12)
             size = (width + 3) // 4 * ((height + 3) // 4) * 16
             if data[84:88] != b"DXT5" or len(data) < 128 + size:
@@ -114,13 +121,13 @@ def pack(source, target, skip, more={}):
 
 pack(godot.parent / "data", project / "engine_data.zip", {"Scenarios", "icons", "Makefile.am"})
 game_zip = project / "game_data.zip"
-if len(sys.argv) > 1:
-    game = pathlib.Path(sys.argv[1])
+if args[0] != "none":
+    game = pathlib.Path(args[0])
     if not any(game.glob("*.sce[na]")):
         sys.exit(f"No map file in {game}")
     pack(game, game_zip, {".git", ".github", ".gitignore", ".gitattributes"},
-         {**(hd_textures(sys.argv[2]) if len(sys.argv) > 2 else {}),
-          **(hd_sprites(pathlib.Path(sys.argv[3])) if len(sys.argv) > 3 else {})})
+         {**(hd_textures(args[1]) if len(args) > 1 else {}),
+          **(hd_sprites(pathlib.Path(args[2])) if len(args) > 2 else {})})
 else:
     game_zip.unlink(missing_ok=True)
     game_zip.with_name("game_data.zip.md5").unlink(missing_ok=True)
