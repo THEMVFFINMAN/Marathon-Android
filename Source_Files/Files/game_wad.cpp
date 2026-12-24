@@ -1476,7 +1476,7 @@ bool save_game_file(FileSpecifier& File, const std::string& metadata, const std:
 	dynamic_world->random_seed= get_random_seed();
 
 #ifdef A1_GODOT
-	// Dying goes back to the player's own last save, not to an autosave
+	// Dying goes back to an autosave only once that is safely written
 	if (!a1host::autosaving())
 #endif
 	{
@@ -1570,6 +1570,13 @@ bool save_game_file(FileSpecifier& File, const std::string& metadata, const std:
 		success= false;
 	}
 	
+#ifdef A1_GODOT
+	if (success && a1host::autosaving())
+	{
+		revert_game_data.game_is_from_disk= true;
+		revert_game_data.SavedGame = File;
+	}
+#endif
 	return success;
 }
 

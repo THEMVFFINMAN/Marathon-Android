@@ -415,7 +415,7 @@ func _build_screen() -> void:
 		_add_switch(left, "HD textures", "hd_textures")
 		_explain(left, "Sharper walls, floors and skies.")
 	_add_switch(left, "HD sprites", "hd_sprites")
-	_explain(left, "Smoother monsters, items and weapons. Turn these off if the game slows down.")
+	_explain(left, "Sharper monsters, items and weapons. Turn these off if the game slows down.")
 	_add_switch(left, "Smooth motion (60 fps)", "smooth")
 	_add_switch(left, "Wider view", "wide_view")
 	var percent := func(value: int) -> String: return "%d%%" % value

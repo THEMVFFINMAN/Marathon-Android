@@ -1,18 +1,25 @@
 """Packs the data files an exported build carries.
 
-usage: pack_data.py [game data folder [HD texture zip]]
+usage: pack_data.py [game data folder [HD texture zip [HD sprite folder]]]
 
 Always packs Aleph One's own data. Given a game data folder, packs that too, so
 the build starts straight into the game; without one, the player is asked for it.
 
 The zip is TTEP.v7.zip by Tim Vogel, from the "plugin-removal" release of
 github.com/Aleph-One-Marathon/data-marathon. With it, the game offers HD textures.
+
+The folder holds the unpacked M1_Upscaled_Monsters, M1_Upscaled_Scenery and
+M1_Upscaled_Weapons from lochnits.com/marathon/upscales. Without it, HD sprites
+are smoothed from the game's own pictures.
 """
 import hashlib
 import pathlib
 import re
+import struct
 import sys
 import zipfile
+import zlib
+from concurrent.futures import ThreadPoolExecutor
 
 godot = pathlib.Path(__file__).resolve().parent.parent
 project = godot / "project"
@@ -61,6 +68,33 @@ def hd_textures(path):
     return found
 
 
+def hd_sprites(folder):
+    """All pictures in one file; its layout is described in a1_sprites.cpp."""
+    pictures = {}
+    for kind in ("Monsters", "Scenery", "Weapons"):
+        lists = list(folder.glob(f"M1_Upscaled_{kind}_*/Shapes.mml"))
+        if len(lists) != 1:
+            sys.exit(f"{folder} needs one M1_Upscaled_{kind} pack")
+        for tag in re.findall(r"<texture ([^>]*)>", lists[0].read_text()):
+            about = dict(re.findall(r'(\w+)="([^"]*)"', tag))
+            data = (lists[0].parent / about["normal_image"]).read_bytes()
+            height, width = struct.unpack_from("<II", data, 12)
+            size = (width + 3) // 4 * ((height + 3) // 4) * 16
+            if data[84:88] != b"DXT5" or len(data) < 128 + size:
+                sys.exit(f"{about['normal_image']} is not in the expected format")
+            key = tuple(int(about[name]) for name in ("coll", "clut", "bitmap"))
+            pictures[key] = (width, height, data[128:128 + size])
+    with ThreadPoolExecutor(4) as threads:
+        bodies = list(threads.map(lambda key: zlib.compress(pictures[key][2], 9), sorted(pictures)))
+    start = 8 + 18 * len(pictures)
+    index = []
+    for key, data in zip(sorted(pictures), bodies):
+        width, height, _ = pictures[key]
+        index.append(struct.pack("<5H2I", *key, width, height, start, len(data)))
+        start += len(data)
+    return {"HD Sprites.pack": b"".join([b"A1SP", struct.pack("<I", len(pictures)), *index, *bodies])}
+
+
 def pack(source, target, skip, more={}):
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
         for path in sorted(source.rglob("*")):
@@ -85,7 +119,8 @@ if len(sys.argv) > 1:
     if not any(game.glob("*.sce[na]")):
         sys.exit(f"No map file in {game}")
     pack(game, game_zip, {".git", ".github", ".gitignore", ".gitattributes"},
-         hd_textures(sys.argv[2]) if len(sys.argv) > 2 else {})
+         {**(hd_textures(sys.argv[2]) if len(sys.argv) > 2 else {}),
+          **(hd_sprites(pathlib.Path(sys.argv[3])) if len(sys.argv) > 3 else {})})
 else:
     game_zip.unlink(missing_ok=True)
     game_zip.with_name("game_data.zip.md5").unlink(missing_ok=True)

@@ -1,5 +1,6 @@
 // Licensed under the GNU GPL v3 or later; see COPYING.
 #include "cseries.h"
+#include "FileHandler.h"
 #include "interface.h"
 #include "render.h"
 #include "collection_definition.h"
@@ -13,12 +14,16 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <cstring>
 #include <deque>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
 #include <utility>
+
+#include <zlib.h>
 
 extern collection_definition *get_collection_definition(short);
 extern SDL_PixelFormat pixel_format_32;
@@ -34,12 +39,16 @@ const int kColors = MAXIMUM_SHADING_TABLE_INDEXES;
 
 using Key = std::pair<const bitmap_definition *, const void *>;
 
+// Where a picture is in the pack, and its size.
+struct Place { uint32_t start, length; int width, height; };
+
 // Holds copies, as the engine can unload its pictures while this is worked on.
 struct Job {
 	Key key;
 	int width, height;
 	std::vector<uint8_t> pixels; // by column
 	uint32_t brightest[kColors], darkest[kColors];
+	Place place = {}; // no length: not in the pack
 };
 
 struct Entry {
@@ -112,6 +121,80 @@ void halve(Image &image, std::vector<float> &glow) {
 	glow = std::move(dim);
 }
 
+// The pack: "A1SP", how many pictures, for each its collection, color table,
+// bitmap, width and height (16 bits each), start and length (32 bits each),
+// then the pictures: DXT5 blocks compressed with zlib. All little endian.
+// Set up by the engine thread while no worker runs.
+std::string pack_path;
+std::map<uint32_t, Place> pack_places;
+
+uint32_t place_key(int collection, int clut, int bitmap) { return collection << 24 | clut << 16 | bitmap; }
+
+uint32_t le(const uint8_t *p, int count) {
+	uint32_t v = 0;
+	for (int i = 0; i < count; ++i) v |= uint32_t(p[i]) << (8 * i);
+	return v;
+}
+
+void open_pack() {
+	if (!pack_path.empty()) return;
+	FileSpecifier file;
+	if (!file.SetNameWithPath("HD Sprites.pack")) return;
+	std::ifstream in(file.GetPath(), std::ios::binary);
+	uint8_t head[8];
+	if (!in.read(reinterpret_cast<char *>(head), 8) || std::memcmp(head, "A1SP", 4)) return;
+	const uint32_t count = le(head + 4, 4);
+	if (count > 65536) return;
+	std::vector<uint8_t> list(size_t(count) * 18);
+	if (!in.read(reinterpret_cast<char *>(list.data()), list.size())) return;
+	for (const uint8_t *p = list.data(); p < list.data() + list.size(); p += 18) {
+		const Place place{ le(p + 10, 4), le(p + 14, 4), int(le(p + 6, 2)), int(le(p + 8, 2)) };
+		if (place.width && place.height && place.width <= 2048 && place.height <= 2048 && place.length < 8 << 20)
+			pack_places[place_key(le(p, 2), le(p + 2, 2), le(p + 4, 2))] = place;
+	}
+	pack_path = file.GetPath();
+}
+
+bool read_picture(const Place &place, Image &out) {
+	const int across = (place.width + 3) / 4, down = (place.height + 3) / 4;
+	std::vector<uint8_t> packed(place.length), data(size_t(across) * down * 16);
+	std::ifstream in(pack_path, std::ios::binary);
+	if (!in.seekg(place.start) || !in.read(reinterpret_cast<char *>(packed.data()), packed.size())) return false;
+	uLongf length = data.size();
+	if (uncompress(data.data(), &length, packed.data(), packed.size()) != Z_OK || length != data.size()) return false;
+	out = Image(place.width, place.height);
+	const uint8_t *block = data.data();
+	for (int by = 0; by < down; ++by)
+		for (int bx = 0; bx < across; ++bx, block += 16) {
+			float alphas[8] = { float(block[0]), float(block[1]) };
+			if (block[0] > block[1])
+				for (int i = 1; i < 7; ++i) alphas[i + 1] = (alphas[0] * (7 - i) + alphas[1] * i) / 7;
+			else {
+				for (int i = 1; i < 5; ++i) alphas[i + 1] = (alphas[0] * (5 - i) + alphas[1] * i) / 5;
+				alphas[6] = 0, alphas[7] = 255;
+			}
+			const uint64_t solid = le(block + 2, 4) | uint64_t(le(block + 6, 2)) << 32;
+			Pixel colors[4];
+			for (int i = 0; i < 2; ++i) {
+				const uint32_t c = le(block + 8 + 2 * i, 2);
+				colors[i] = { (c >> 11) * 255 / 31.f, (c >> 5 & 63) * 255 / 63.f, (c & 31) * 255 / 31.f, 0 };
+			}
+			for (int i = 1; i < 3; ++i) {
+				const Pixel &a = colors[0], &b = colors[1];
+				colors[i + 1] = { (a.r * (3 - i) + b.r * i) / 3, (a.g * (3 - i) + b.g * i) / 3, (a.b * (3 - i) + b.b * i) / 3, 0 };
+			}
+			const uint32_t picks = le(block + 12, 4);
+			for (int i = 0; i < 16; ++i) {
+				const int x = bx * 4 + i % 4, y = by * 4 + i / 4;
+				if (x >= place.width || y >= place.height) continue;
+				Pixel &pixel = out.at(x, y);
+				pixel = colors[picks >> (2 * i) & 3];
+				pixel.a = alphas[solid >> (3 * i) & 7];
+			}
+		}
+	return true;
+}
+
 std::unique_ptr<HdSprite> make(const Job &job) {
 	const SDL_PixelFormat &format = pixel_format_32;
 	Image own(job.width, job.height);
@@ -126,15 +209,16 @@ std::unique_ptr<HdSprite> make(const Job &job) {
 			// As for walls: colors that are not black at the darkest shade glow.
 			if (index && (job.darkest[index] & ~format.Amask)) lit[size_t(y) * job.width + x] = 1, glows = true;
 		}
-	Image image = a1smooth::enlarge(own);
+	Image image;
+	if (!job.place.length || !read_picture(job.place, image)) image = a1smooth::enlarge(own);
 	std::vector<float> glow;
 	if (glows) { // between the four nearest
-		const float times = a1smooth::kTimes;
+		const float across = float(image.width) / job.width, down = float(image.height) / job.height;
 		glow.resize(image.pixels.size());
 		for (int y = 0; y < image.height; ++y)
 			for (int x = 0; x < image.width; ++x) {
-				const float u = std::max(0.f, (x + 0.5f) / times - 0.5f), v = std::max(0.f, (y + 0.5f) / times - 0.5f);
-				const int x0 = int(u), y0 = int(v), x1 = std::min(x0 + 1, job.width - 1), y1 = std::min(y0 + 1, job.height - 1);
+				const float u = std::max(0.f, (x + 0.5f) / across - 0.5f), v = std::max(0.f, (y + 0.5f) / down - 0.5f);
+				const int x0 = std::min(int(u), job.width - 1), y0 = std::min(int(v), job.height - 1), x1 = std::min(x0 + 1, job.width - 1), y1 = std::min(y0 + 1, job.height - 1);
 				const float fx = u - x0, fy = v - y0;
 				const auto at = [&](int i, int j) { return float(lit[size_t(j) * job.width + i]); };
 				glow[size_t(y) * image.width + x] = (at(x0, y0) * (1 - fx) + at(x1, y0) * fx) * (1 - fy) +
@@ -207,7 +291,8 @@ void collect() {
 	}
 }
 
-void request(const Key &key, bool wanted) {
+// Goes by low level shape, of which the engine's descriptors only hold 256.
+void request(const Key &key, bool wanted, short code, short shape) {
 	const bitmap_definition *own = key.first;
 	auto job = std::make_unique<Job>();
 	job->key = key;
@@ -224,6 +309,11 @@ void request(const Key &key, bool wanted) {
 	std::copy(tables, tables + kColors, job->darkest);
 	tables += kColors * (number_of_shading_tables - 1);
 	std::copy(tables, tables + kColors, job->brightest);
+
+	if (const auto *definition = shape == NONE ? nullptr : get_low_level_shape_definition(GET_COLLECTION(code), shape)) {
+		const auto place = pack_places.find(place_key(GET_COLLECTION(code), GET_COLLECTION_CLUT(code), definition->bitmap_index));
+		if (place != pack_places.end()) job->place = place->second;
+	}
 
 	Entry &entry = entries[key];
 	entry.wanted = wanted;
@@ -242,17 +332,28 @@ bool usable(const bitmap_definition *own) {
 	return own && own->bytes_per_row == NONE && own->width > 0 && own->height > 0 && own->width <= 1024 && own->height <= 1024;
 }
 
+// The engine only says which collection a sprite is from.
+short find_shape(const bitmap_definition *own, short code) {
+	const collection_definition *collection = get_collection_definition(GET_COLLECTION(code));
+	for (short i = 0; collection && i < collection->low_level_shape_count; ++i) {
+		bitmap_definition *its = nullptr;
+		void *tables = nullptr;
+		extended_get_shape_bitmap_and_shading_table(code, i, &its, &tables, _shading_normal);
+		if (its == own) return i;
+	}
+	return NONE;
+}
+
 // Once one picture of a monster is seen, the others will be soon.
-void request_collection(uint16_t shape, const void *tables) {
+void request_collection(short code, const void *tables) {
 	if (!begun.emplace(tables, true).second) return;
-	const short code = GET_DESCRIPTOR_COLLECTION(shape);
 	collection_definition *collection = get_collection_definition(GET_COLLECTION(code));
 	if (!collection) return;
 	for (short i = 0; i < collection->low_level_shape_count && bytes < kBytesAhead; ++i) {
 		bitmap_definition *own = nullptr;
 		void *its_tables = nullptr;
 		extended_get_shape_bitmap_and_shading_table(code, i, &own, &its_tables, _shading_normal);
-		if (its_tables == tables && usable(own) && !entries.count({ own, tables })) request({ own, tables }, false);
+		if (its_tables == tables && usable(own) && !entries.count({ own, tables })) request({ own, tables }, false, code, i);
 	}
 }
 } // namespace
@@ -267,6 +368,7 @@ void hd_sprites_load() {
 	static bool registered = false;
 	if (!registered) engine_atexit(unload);
 	registered = true;
+	open_pack();
 	const unsigned cores = std::thread::hardware_concurrency();
 	for (unsigned i = 0; i < (cores > 4 ? 2u : 1u); ++i) workers.emplace_back(work);
 }
@@ -277,8 +379,9 @@ const HdSprite *hd_sprite(const bitmap_definition *own, const void *tables, uint
 	const Key key{ own, tables };
 	const auto found = entries.find(key);
 	if (found == entries.end()) {
-		request(key, true);
-		request_collection(shape, tables);
+		const short code = GET_DESCRIPTOR_COLLECTION(shape);
+		request(key, true, code, find_shape(own, code));
+		request_collection(code, tables);
 		return nullptr;
 	}
 	Entry &entry = found->second;

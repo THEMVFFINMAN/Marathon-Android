@@ -17,6 +17,9 @@ starting the project in the editor, too. Without it the app asks for the files.
 Give it the TTEP zip as a second argument to add the HD textures option:
 `tools/pack_data.py <game data folder> <TTEP zip>`. TTEP v7 by Tim Vogel is in
 the `plugin-removal` release of Aleph One's `data-marathon` repository.
+A third argument, a folder with the unpacked M1 Upscaled Monsters, Scenery and
+Weapons from <https://lochnits.com/marathon/upscales/>, supplies the pictures for
+the HD sprites option. Neither pack states a licence.
 
 ## Status
 
@@ -28,8 +31,8 @@ the `plugin-removal` release of Aleph One's `data-marathon` repository.
 - Game controllers (`project/game_pad.gd`), in play and in the menus. Buttons,
   stick speed and dead zone can be changed (Preferences, CONTROLLER)
 - Autosaves (`native/src/a1_level.cpp`) at the start of each level and when the
-  app is sent to the background. They have two slots of their own, and dying
-  still goes back to the player's own last save
+  app is sent to the background. They have two slots of their own. Dying goes
+  back to the latest save, whether that is the player's or an autosave
 - Holding NEXT or PREV shows all weapons to pick from
 - Vibration for shots, hits and touch buttons; not yet felt on a real device
 - Results after each level: time, kills, secret doors and how much was explored
@@ -37,9 +40,9 @@ the `plugin-removal` release of Aleph One's `data-marathon` repository.
   The panels' size needs game data packed by `tools/pack_data.py`
 - HD walls, floors and skies, off by default (Preferences, SCREEN). They are
   drawn by the software renderer (`native/src/a1_hd*`)
-- HD sprites, off by default: monsters, items, scenery and weapons enlarged
-  four times from the game's own pictures (`native/src/a1_sprites*`,
-  `a1_smooth.h`)
+- HD sprites, off by default: monsters, items, scenery and weapons at four
+  times the size (`native/src/a1_sprites*`), from the pack above. Without it, or
+  where it lacks a picture, the game's own are smoothed (`a1_smooth.h`)
 - New games can start on any level already reached; cheats are in Preferences
 - Menus made for touch, in the style of the iOS port (`project/game_menus.gd`);
   `--classic-menus` shows Aleph One's own
