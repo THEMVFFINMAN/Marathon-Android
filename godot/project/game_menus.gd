@@ -5,6 +5,7 @@ extends Control
 ## carries out what is picked (menu_command). Its own menus still handle network
 ## games and the rarer settings.
 
+const MULTIPLAYER := false # untested, so JOIN and GATHER are hidden for now
 const Word := MenuParts.Word
 const DIFFICULTIES := [["EASY", "easy", 1], ["NORMAL", "normal", 2],
 	["MAJOR DAMAGE", "major_damage", 3], ["TOTAL CARNAGE", "total_carnage", 4]]
@@ -262,8 +263,9 @@ func _build_main() -> void:
 		engine.menu_command("levels")
 		open("new"))
 	_add_word(left, Word.new("CONTINUE", "continue", 52, 1), _open_saves)
-	_add_word(left, Word.new("JOIN", "join", 40, 1), _command.bind("join"))
-	_add_word(left, Word.new("GATHER", "gather", 40, 1), _command.bind("gather"))
+	if MULTIPLAYER:
+		_add_word(left, Word.new("JOIN", "join", 40, 1), _command.bind("join"))
+		_add_word(left, Word.new("GATHER", "gather", 40, 1), _command.bind("gather"))
 	_picture(row, "logo", size.y * 0.34)
 	var right := _column(row, 8)
 	right.size_flags_horizontal = SIZE_EXPAND_FILL

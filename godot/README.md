@@ -44,6 +44,8 @@ arguments (see the script); with `none` the app asks the player for the game.
 - HD sprites, off by default: monsters, items, scenery and weapons at four
   times the size (`native/src/a1_sprites*`), from the pack above. Without it, or
   where it lacks a picture, the game's own are smoothed (`a1_smooth.h`)
+- Multiplayer is untested and hidden from the main menu (`MULTIPLAYER` in
+  `project/game_menus.gd`)
 - New games can start on any level already reached; cheats are in Preferences
 - Menus made for touch, in the style of the iOS port (`project/game_menus.gd`);
   `--classic-menus` shows Aleph One's own
