@@ -11,6 +11,11 @@ extends Node
 ##   pad <button> <1 or 0>   a game controller's button, by Godot's number
 ##   axis <axis> <value>     one of its sticks or triggers
 ##   feel           print the open weapon picker and the controller's buttons
+##   rec <folder> <frames> [every]   save frames in the background; stoprec ends it
+##   levels         list the levels with their numbers
+##   newgame <level> <1-4>  start a new game there, at that difficulty
+##   command <name> [text] [value]   any menu command, such as "set wide_view 1"
+##   cheat <name>   shields, ammo, weapons, invincible
 ##   settings       print the engine's settings that the menus show
 ##   speed          print the player's speed over the last half second
 ##   suspend|resume                             as when the app is backgrounded
@@ -24,6 +29,13 @@ var _serial_frames := 0
 var _peak := -200.0
 var _last_drag := {}
 var _speeds: Array[Vector2] = []
+var live_file := "" # commands appended to this file run as they arrive
+var _live_pos := 0
+var _rec_dir := ""
+var _rec_left := 0
+var _rec_every := 0.067
+var _rec_next := 0.0
+var _rec_index := 0
 
 
 func _ready() -> void:
@@ -42,6 +54,8 @@ func _process(delta: float) -> void:
 	if _speeds.size() > 30:
 		_speeds.pop_front()
 	_frames += 1
+	_poll_live()
+	_record()
 	_peak = maxf(_peak, AudioServer.get_bus_peak_volume_left_db(0, 0))
 	while not steps.is_empty():
 		var parts := steps[0].strip_edges().split(" ", false)
@@ -52,6 +66,34 @@ func _process(delta: float) -> void:
 			return
 		steps.remove_at(0)
 		_run(parts)
+
+
+func _poll_live() -> void:
+	if live_file.is_empty() or not FileAccess.file_exists(live_file):
+		return
+	var file := FileAccess.open(live_file, FileAccess.READ)
+	if file.get_length() <= _live_pos:
+		return
+	file.seek(_live_pos)
+	var text := file.get_buffer(file.get_length() - _live_pos).get_string_from_utf8()
+	_live_pos = file.get_length()
+	for line in text.split("\n", false):
+		var parts := ("0 " + line.strip_edges()).split(" ", false)
+		if parts.size() > 1:
+			_run(parts)
+
+
+## Saves the engine's frame at a steady rate while other commands go on.
+func _record() -> void:
+	if _rec_left <= 0 or _time < _rec_next:
+		return
+	var image := engine.get_image()
+	if image:
+		image.save_png("%s/f_%05d.png" % [_rec_dir, _rec_index])
+		print("REC %d %.2f" % [_rec_index, _time])
+		_rec_index += 1
+		_rec_left -= 1
+	_rec_next = _time + _rec_every
 
 
 func _run(parts: PackedStringArray) -> void:
@@ -132,6 +174,24 @@ func _run(parts: PackedStringArray) -> void:
 					printerr("ERROR: %s is off the screen at %s" % [label, spots[0]])
 				_mouse(spots[0], true)
 				_mouse(spots[0], false)
+		"rec": # <folder> <frames> [seconds between frames] records in the background
+			_rec_dir = parts[2]
+			DirAccess.make_dir_recursive_absolute(_rec_dir)
+			_rec_left = int(parts[3])
+			_rec_every = float(parts[4]) if parts.size() > 4 else 0.067
+			_rec_index = 0
+			_rec_next = _time
+		"stoprec":
+			_rec_left = 0
+		"levels": # lists the levels a new game can start on, with their numbers
+			for level: Dictionary in engine.get_levels():
+				print("LEVEL %s %s" % [level.number, level.name])
+		"newgame": # starts a new game: <level number> <difficulty 1-4>
+			get_parent()._menus._command("new", parts[2], int(parts[3]))
+		"command": # any menu command: <name> [text] [value], such as set wide_view 1
+			get_parent()._menus._command(parts[2], parts[3] if parts.size() > 3 else "", int(parts[4]) if parts.size() > 4 else 0)
+		"cheat": # shields, ammo, weapons or invincible
+			get_parent()._menus._command("cheat", parts[2])
 		"page":
 			get_parent()._menus.describe()
 		"controls":

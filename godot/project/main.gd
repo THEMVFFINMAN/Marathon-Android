@@ -14,6 +14,7 @@ extends Control
 ##                       pictures of it without disturbing anyone
 ##   --steps=<steps>     scripted input and screenshots, see test_driver.gd
 ##   --steps=@<file>     the same, from a file
+##   --live=<file>       with --steps, also run commands appended to this file
 
 var _engine: AlephOneEngine
 var _view: TextureRect
@@ -142,6 +143,7 @@ func _start(scenario: String) -> void:
 		if steps.begins_with("@"):
 			steps = FileAccess.get_file_as_string(steps.substr(1))
 		_driver.steps = steps.split(";", false)
+		_driver.live_file = String(_options.get("live", ""))
 		add_child(_driver)
 
 
