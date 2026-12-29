@@ -27,6 +27,7 @@ var _frame_rate: Label
 var _frames := 0
 var _frames_since := 0
 var _setup: DataSetup
+var _loading: LoadingScreen # gone once the game has shown a picture
 var _keyboard_shown := false
 var _options := {}
 var _driver: Node
@@ -114,9 +115,12 @@ func _ready() -> void:
 	_frame_rate.hide()
 	add_child(_frame_rate)
 
+	_loading = LoadingScreen.new()
+	add_child(_loading)
+
 	_setup = DataSetup.new()
 	_setup.scenario_ready.connect(_start)
-	_setup.progress.connect(func(text: String) -> void: _message.text = text)
+	_setup.progress.connect(_loading.show_progress)
 	add_child(_setup)
 	_setup.begin(_options.get("scenario", ""))
 
@@ -185,6 +189,7 @@ func _process(_delta: float) -> void:
 		return
 	if _engine.poll_frame():
 		_view.texture = _engine.get_texture()
+		_leave_loading()
 		_frames += 1
 		if _driver:
 			_driver.count_frame()
@@ -199,6 +204,7 @@ func _process(_delta: float) -> void:
 	var alert := _engine.take_alert()
 	if alert:
 		_message.text = alert
+		_leave_loading()
 		if _engine.is_running():
 			OS.alert(alert)
 	if not _engine.is_running():
@@ -213,6 +219,11 @@ func _use_touch(on: bool) -> void:
 		_pad.release()
 	_touch.enabled = on
 	Input.emulate_touch_from_mouse = on and not OS.has_feature("mobile")
+
+
+func _leave_loading() -> void:
+	if is_instance_valid(_loading):
+		_loading.leave()
 
 
 func _update_frame_rate() -> void:

@@ -5,7 +5,7 @@ extends Control
 ## straight away; without it the player chooses a zip, or a folder on desktop.
 
 signal scenario_ready(path: String)
-signal progress(text: String)
+signal progress(part: float) # 0 to 1, while the bundled files are unpacked
 
 const CONFIG := "user://host.cfg"
 const ENGINE_ZIP := "res://engine_data.zip"
@@ -17,6 +17,8 @@ const DATA_TYPES := ["scen", "scea", "shps", "shpa"]
 
 var _label: Label
 var _panel: VBoxContainer
+var _work := 0.0 # bytes to copy and unpack
+var _work_done := 0.0
 
 
 func _ready() -> void:
@@ -25,14 +27,15 @@ func _ready() -> void:
 
 
 func begin(requested: String) -> void:
-	progress.emit("Preparing Marathon...")
 	await get_tree().process_frame
 	await get_tree().process_frame
+	if not OS.has_feature("editor"):
+		_plan("engine", ENGINE_ZIP, ENGINE_DIR)
+	_plan("game", BUNDLED_ZIP, BUNDLED_DIR)
 	# In the editor the engine's data is read straight from the repository.
 	if not OS.has_feature("editor") and not await _unpack("engine", ENGINE_ZIP, ENGINE_DIR):
 		push_error("The engine's data files are missing from this build")
 	await _unpack("game", BUNDLED_ZIP, BUNDLED_DIR)
-	progress.emit("")
 	var config := ConfigFile.new()
 	config.load(CONFIG)
 	for path in [requested, config.get_value("data", "scenario", ""), ProjectSettings.globalize_path(BUNDLED_DIR)]:
@@ -57,24 +60,42 @@ static func is_scenario(path: String) -> bool:
 	return false
 
 
+func _is_unpacked(section: String, source: String, target: String) -> bool:
+	var config := ConfigFile.new()
+	config.load(CONFIG)
+	return config.get_value(section, "stamp", "") == FileAccess.get_file_as_string(source + ".md5") and DirAccess.dir_exists_absolute(target)
+
+
+## Counts a zip's work, once for copying it and once for unpacking it.
+func _plan(section: String, source: String, target: String) -> void:
+	if FileAccess.file_exists(source) and not _is_unpacked(section, source, target):
+		_work += 2.0 * FileAccess.open(source, FileAccess.READ).get_length()
+
+
+func _advance(bytes: float) -> void:
+	_work_done += bytes
+	if _work > 0.0:
+		progress.emit(_work_done / _work)
+
+
 ## Unpacks a bundled zip, unless this exact zip was unpacked on an earlier run.
 func _unpack(section: String, source: String, target: String) -> bool:
 	if not FileAccess.file_exists(source):
 		return false
-	var stamp := FileAccess.get_file_as_string(source + ".md5")
-	var config := ConfigFile.new()
-	config.load(CONFIG)
-	if config.get_value(section, "stamp", "") == stamp and DirAccess.dir_exists_absolute(target):
+	if _is_unpacked(section, source, target):
 		return true
+	var bytes := FileAccess.open(source, FileAccess.READ).get_length()
 	# The APK compresses the zip, which makes seeking in it very slow, so unpack
 	# from a plain copy.
 	var copy := "user://unpacking.zip"
 	var zip := ZIPReader.new()
-	var done := _copy(source, copy) and zip.open(copy) == OK and await _extract(zip, "", target)
+	var done := await _copy(source, copy) and zip.open(copy) == OK and await _extract(zip, "", target, bytes)
 	zip.close()
 	DirAccess.remove_absolute(copy)
 	if done:
-		config.set_value(section, "stamp", stamp)
+		var config := ConfigFile.new()
+		config.load(CONFIG)
+		config.set_value(section, "stamp", FileAccess.get_file_as_string(source + ".md5"))
 		config.save(CONFIG)
 	return done
 
@@ -85,11 +106,17 @@ func _copy(source: String, target: String) -> bool:
 	if from == null or to == null:
 		return false
 	var left := from.get_length()
+	var shown := Time.get_ticks_msec()
 	while left > 0:
+		if Time.get_ticks_msec() - shown > 50: # keep the bar moving
+			await get_tree().process_frame
+			shown = Time.get_ticks_msec()
 		var block := from.get_buffer(mini(left, 1 << 20))
 		if block.is_empty() or not to.store_buffer(block):
 			return false
 		left -= block.size()
+		_advance(block.size())
+	to.close() # the caller opens it next
 	return true
 
 
@@ -184,10 +211,13 @@ func _find_root(zip: ZIPReader) -> String:
 	return root
 
 
-func _extract(zip: ZIPReader, root: String, target: String) -> bool:
+## The bytes are what the whole zip counts for in the progress shown.
+func _extract(zip: ZIPReader, root: String, target: String, bytes := 0.0) -> bool:
 	var prefix := "" if root.is_empty() else root + "/"
 	var shown := Time.get_ticks_msec()
-	for file in zip.get_files():
+	var files := zip.get_files()
+	for file in files:
+		_advance(bytes / files.size())
 		if Time.get_ticks_msec() - shown > 100: # keep the app responsive
 			await get_tree().process_frame
 			shown = Time.get_ticks_msec()
